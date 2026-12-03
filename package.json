@@ -7,8 +7,9 @@
     "prebuild": "node scripts/install-scripture.mjs",
     "dev": "next dev",
     "start": "next start",
-    "test": "tsc src/lib/true/policy.ts --target ES2020 --module commonjs --outDir tests/build && node tests/true-policy.test.cjs && node tests/persistence.test.cjs",
-    "check": "tsc --noEmit"
+    "test": "tsc src/lib/true/policy.ts --target ES2020 --module commonjs --outDir tests/build && node tests/true-policy.test.cjs && node tests/persistence.test.cjs && node scripts/test-scripture.mjs",
+    "check": "tsc --noEmit",
+    "pretest": "node scripts/install-scripture.mjs"
   },
   "dependencies": {
     "@vercel/blob": "2.4.0",
