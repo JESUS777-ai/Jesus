@@ -60,7 +60,7 @@ export async function GET(req: NextRequest) {
     }
 
     return NextResponse.json({
-      translation: 'World English Bible Classic',
+      translation: 'World English Bible Updated (WEBU)',
       count: verses.length,
       verses,
       dynamic: true,
