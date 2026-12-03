@@ -77,6 +77,6 @@ export class OverrideRegistry {
 
 export const coordinatorOverrides = new OverrideRegistry();
 coordinatorOverrides.register({name:"ui.theme",kind:"variable",value:"dark",validate:v=>v==="dark"||v==="light"||v==="system"});
-coordinatorOverrides.register({name:"scripture.defaultTranslation",kind:"variable",value:"eng-web",validate:v=>typeof v==="string"&&/^[a-z0-9-]{2,40}$/i.test(v)});
+coordinatorOverrides.register({name:"scripture.defaultTranslation",kind:"variable",value:"eng-webu",validate:v=>typeof v==="string"&&/^[a-z0-9-]{2,40}$/i.test(v)});
 coordinatorOverrides.register({name:"ui.fontScale",kind:"number",value:1,validate:v=>typeof v==="number"&&Number.isFinite(v)&&v>=0.8&&v<=1.5});
 coordinatorOverrides.register({name:"security.authorization",kind:"variable",value:"required",protected:true});
