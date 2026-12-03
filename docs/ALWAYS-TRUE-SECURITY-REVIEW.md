@@ -19,7 +19,7 @@ Initial clean install reported **7 advisories: 6 high and 1 critical**.
 | `postcss` | High-severity source-map disclosure and related advisories | npm override to 8.5.34 |
 | `sharp` / libvips | High-severity inherited native-library advisories | Pinned to 0.35.6 via npm override |
 
-**Verified in an isolated clean install and on Vercel:** `npm audit` reports **0 vulnerabilities** after explicitly pinning `sharp` 0.35.6 and PostCSS 8.5.34. `npm test`, `npm run check`, and `npm run build` pass. Vercel preview commit `17eaed9` is **READY**; the build logs show zero dependency advisories and the security gate passing. GitHub PR CI has passed; the push-triggered run is completing its final build step.
+**Verified in clean sandbox and CI:** `npm audit` reports **0 vulnerabilities** after explicitly pinning `sharp` 0.35.6 and PostCSS 8.5.34. `npm test`, `npm run check`, and `npm run build` pass. GitHub Actions push run #63 and pull-request run #64 for commit `925b6b2` both completed successfully. The Vercel preview for commit `925b6b2` is **READY**.
 
 ## Application findings
 
@@ -52,7 +52,7 @@ Official translation source: https://ebible.org/find/details.php?id=engwebu
 Dataset-reported license: CC0; the WEBU text is public domain. Preserve the edition label and source attribution.  
 Pinned source SHA-256: `9ea9afde1fbcdf521025a56c055c738c87d357bf6874f66f240d583afda94d3f`.
 
-**Verified:** the installer produced 31,098 unique verse records; automated tests assert Genesis 1:1, John 3:16, and Revelation 22:21. Local runtime smoke tests returned HTTP 200 for John 3:16, Genesis 1:1, and keyword search without Blob credentials. The app UI now displays the build-time security status via `/api/security`. The installer intentionally fails closed if the source changes unexpectedly; update the checksum only after reviewing the new dataset and edition metadata.
+**Verified:** the installer produced 31,098 unique verse records; automated tests assert Genesis 1:1, John 3:16, and Revelation 22:21. Local runtime smoke tests returned HTTP 200 for John 3:16, Genesis 1:1, and keyword search without Blob credentials. The app UI displays the build-time security status via `/api/security` and now includes a Product Orientation section explaining the page, Coordinator, Scripture, and Security panels, plus an actionable status/next-step summary. The layout includes responsive styling for mobile. The installer intentionally fails closed if the source changes unexpectedly; update the checksum only after reviewing the new dataset and edition metadata.
 
 ## Security signal triage and false-positive handling
 
@@ -78,4 +78,4 @@ The endpoint stores no raw submitted signal payload and requires the app access 
 
 ## Release decision
 
-**Do not merge or promote to production yet.** Dependency remediation, override-route correction, Scripture installation, corpus checks, and the build-time security gate have passed sandbox validation. The previous Vercel preview is READY; the signal-triage changes have passed the isolated sandbox test, type-check, build, and zero-vulnerability audit, and are awaiting their own CI and preview verification. Remaining API, persistence, embed-enrollment, and operational reviews are still required. Do not merge or promote to production until those reviews are complete and the owner explicitly approves.
+**Do not merge or promote to production yet.** Dependency remediation, override-route correction, Scripture installation, corpus checks, and the build-time security gate have passed sandbox validation. The latest Vercel preview for commit `925b6b2` is READY; signal-triage and product-orientation changes passed the isolated sandbox test, type-check, build, and zero-vulnerability audit. GitHub push and pull-request CI both passed for that commit. Remaining API, persistence, embed-enrollment, and operational reviews are still required. Do not merge or promote to production until those reviews are complete and the owner explicitly approves.
