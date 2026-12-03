@@ -54,6 +54,21 @@ Pinned source SHA-256: `9ea9afde1fbcdf521025a56c055c738c87d357bf6874f66f240d583a
 
 **Verified:** the installer produced 31,098 unique verse records; automated tests assert Genesis 1:1, John 3:16, and Revelation 22:21. Local runtime smoke tests returned HTTP 200 for John 3:16, Genesis 1:1, and keyword search without Blob credentials. The app UI now displays the build-time security status via `/api/security`. The installer intentionally fails closed if the source changes unexpectedly; update the checksum only after reviewing the new dataset and edition metadata.
 
+## Security signal triage and false-positive handling
+
+The application now exposes an authenticated POST /api/security/review endpoint and a user-facing Signal Review panel.
+
+The triage engine has four outcomes:
+
+- **CONFIRMED:** only for a fresh source ID on the server-side TRUSTED_SECURITY_SOURCE_IDS allowlist, source integrity marked verified, source status safe, high-confidence evidence, reproducibility, and independent corroboration.
+- **FALSE_POSITIVE:** only for a trusted and fresh source, high-confidence signal that does not reproduce, a documented benign explanation, and at least two concrete benign evidence items. This dismisses the alert from active incident treatment; it does not erase the audit trail.
+- **REVIEW_REQUIRED:** ambiguous, incomplete, contradictory, or not-yet-reproduced evidence is held for review and is not described as a confirmed attack.
+- **SOURCE_UNTRUSTED:** unknown/unlisted, stale, degraded, unsafe, or integrity-unverified sources are excluded from automated threat claims. Their data must not be used as proof that a user or device is compromised.
+
+The endpoint stores no raw submitted signal payload and requires the app access credential. It limits request and field sizes. The UI tells the user what is known, what remains uncertain, and the next proportionate step. The caller cannot make a source trusted merely by selecting safe: the source ID must also be configured server-side.
+
+**Important limitation:** this is evidence-based triage, not a malware scanner or endpoint detector. A user-entered signal is not independently verified just because the form was submitted. Production use requires trusted adapters to populate signals from authenticated sources and populate TRUSTED_SECURITY_SOURCE_IDS only after source enrollment and integrity checks.
+
 ## "ALWAYS TRUE" decision behavior
 
 - **ALLOW:** only for a registered, local, non-security preference after policy validation.
@@ -63,4 +78,4 @@ Pinned source SHA-256: `9ea9afde1fbcdf521025a56c055c738c87d357bf6874f66f240d583a
 
 ## Release decision
 
-**Do not merge or promote to production yet.** Dependency remediation, override-route correction, Scripture installation, corpus checks, and the build-time security gate have passed sandbox validation. The Vercel preview is READY and the PR-triggered CI run has passed. Remaining API, persistence, embed-enrollment, and operational reviews are still required. Do not merge or promote to production until those reviews are complete and the owner explicitly approves.
+**Do not merge or promote to production yet.** Dependency remediation, override-route correction, Scripture installation, corpus checks, and the build-time security gate have passed sandbox validation. The previous Vercel preview is READY; the signal-triage changes have passed the isolated sandbox test, type-check, build, and zero-vulnerability audit, and are awaiting their own CI and preview verification. Remaining API, persistence, embed-enrollment, and operational reviews are still required. Do not merge or promote to production until those reviews are complete and the owner explicitly approves.
