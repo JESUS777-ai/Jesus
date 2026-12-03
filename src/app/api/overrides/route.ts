@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 
 function authorized(req: NextRequest) {
   const expected = process.env.APP_ACCESS_PASSWORD;
-  const supplied = req.headers.get("authorization")?.replace(/^Bearer\\s+/i, "");
+  const supplied = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   if (!expected || !supplied) return false;
   const a = Buffer.from(supplied, "utf8");
   const b = Buffer.from(expected, "utf8");
@@ -26,15 +26,26 @@ export async function POST(req: NextRequest) {
   if (!authorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try {
     const body = await req.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
     if (body.action === "rollback") {
-      return NextResponse.json(await coordinatorOverrides.rollback(String(body.id), String(body.actor || "operator")));
+      if (typeof body.id !== "string" || body.id.length > 120) {
+        return NextResponse.json({ error: "Invalid rollback id" }, { status: 400 });
+      }
+      return NextResponse.json(await coordinatorOverrides.rollback(body.id, String(body.actor || "operator").slice(0, 120)));
+    }
+    if (typeof body.target !== "string" || body.target.length > 120 ||
+        typeof body.kind !== "string" || typeof body.reason !== "string" ||
+        body.reason.length > 500 || typeof body.actor !== "string" || body.actor.length > 120) {
+      return NextResponse.json({ error: "Invalid override fields" }, { status: 400 });
     }
     const result = await coordinatorOverrides.apply({
-      target: String(body.target),
+      target: body.target,
       kind: body.kind,
       value: body.value,
-      reason: String(body.reason || ""),
-      actor: String(body.actor || "operator")
+      reason: body.reason,
+      actor: body.actor
     });
     return NextResponse.json({ applied: true, ...result });
   } catch (error) {
