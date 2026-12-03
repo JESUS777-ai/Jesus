@@ -2,7 +2,7 @@
 
 **Review date:** 2026-12-03  
 **Review scope:** TRUE System v1.7.3 import branch, dependency audit, API routes, override policy, persistence, embed, and Scripture loading.  
-**Status:** Preview-only review. This document is not a penetration-test certification or a guarantee of invulnerability.
+**Status:** Preview-only review. This is not a penetration-test certification or a guarantee of invulnerability.
 
 ## Security invariant
 
@@ -12,23 +12,24 @@
 
 Initial clean install reported **7 advisories: 6 high and 1 critical**.
 
-| Package | Finding | Remediation tested |
+| Package | Finding | Remediation |
 |---|---|---|
 | `next` 15.5.9 | Multiple Next.js advisories, including critical aggregate severity | Pinned to 15.5.29 |
 | `@vercel/blob` dependency chain | High-severity advisory through `@vercel/oidc` | Pinned to 2.4.0 |
-| `postcss` | High-severity source-map disclosure and related advisories | Added npm override to 8.5.34 |
-| `sharp` / libvips | High-severity inherited native-library advisories | Resolved by compatible dependency-tree update during `npm audit fix` |
+| `postcss` | High-severity source-map disclosure and related advisories | npm override to 8.5.34 |
+| `sharp` / libvips | High-severity inherited native-library advisories | Resolved by compatible dependency-tree update |
 
-**Sandbox verification after remediation:** `npm audit` reported **0 vulnerabilities**. `npm test`, `npm run check`, and `npm run build` all passed against the updated dependency tree. These results must be repeated by CI after the changes are committed; they do not yet certify the Vercel preview.
+**Verified in an isolated sandbox:** `npm audit` reports **0 vulnerabilities**; `npm test`, `npm run check`, and `npm run build` pass. GitHub Actions for commit `783c53d` also completed successfully for the push event. The current Vercel preview for that commit is still being built.
 
 ## Application findings
 
 ### Corrected in this review
 
-- Override API Bearer parsing used an incorrectly escaped whitespace expression. Corrected to parse a standard Bearer header.
-- Override POST now validates the request object and bounds target, reason, actor, and rollback identifier lengths.
-- Override authorization continues to use equal-length comparison followed by `timingSafeEqual`.
-- Protected authorization target remains non-overridable.
+- Override API Bearer parsing had an incorrectly escaped whitespace expression; corrected to parse a standard Bearer header.
+- Override POST validates the request object and bounds target, reason, actor, and rollback identifier lengths.
+- Override authorization uses equal-length comparison followed by `timingSafeEqual`.
+- The protected authorization target remains non-overridable.
+- Dependency versions and the PostCSS override were updated; the audit now reports zero findings in the sandbox.
 
 ### Remaining risks and release blockers
 
@@ -39,20 +40,19 @@ Initial clean install reported **7 advisories: 6 high and 1 critical**.
 5. **CSRF and browser origin controls:** validate origin/CSRF protections for cookie-authenticated or browser-driven state changes. Do not rely on CORS alone as authorization.
 6. **Embed enrollment:** the current embed is a UI shell. Domain ownership is unverified until a real proof flow completes; no universal or silent installation is authorized.
 7. **Secrets and logs:** keep all service grants, Blob tokens, and provider keys server-side; redact them from errors, event payloads, and runtime logs.
-8. **Dependency reproducibility:** commit a lockfile and use `npm ci` in CI once the generated lockfile has been reviewed and committed.
+8. **Dependency reproducibility:** CI currently uses `npm install`; commit and review a lockfile, then use `npm ci` for deterministic installs.
 9. **Security testing:** add negative tests for malformed Bearer headers, wrong credentials, unauthorized origins, oversized bodies, unsupported actions, protected targets, revoked grants, and concurrent journal writes.
 
 ## Scripture corpus integrity
 
-The repository currently contains only `data/README.txt`; it does **not** contain `data/scripture.json`. Scripture lookup therefore correctly returns `SCRIPTURE_CORPUS_MISSING`. Do not label Scripture as installed or complete until the complete selected translation is added and validated.
+A build-time installer now retrieves the World English Bible Updated (WEBU) dataset from the documented source repository, verifies a pinned SHA-256 checksum, checks the 31,098-record count, validates edition markers and record fields, rejects duplicate references, checks Genesis/Revelation boundaries, and writes `data/scripture.json` before the Next.js build. The API and UI label the translation as **World English Bible Updated (WEBU)**; it is not mislabeled as WEB Classic.
 
-Corpus acceptance requirements:
-- Record translation name, edition, source URL, license/public-domain notice, retrieval date, and SHA-256 checksum.
-- Preserve source wording and punctuation; never silently rewrite verse text.
-- Validate canonical book order, chapter and verse references, unique verse keys, non-empty text, UTF-8 decoding, and expected verse count against the chosen edition's own metadata.
-- Add known-reference tests (for example Genesis 1:1 and John 3:16), boundary tests, duplicate detection, and a full-corpus count test.
-- Return the exact translation and edition in API responses. Do not mix WEB Classic and WEB Updated records under one label.
-- Keep user annotations separate from canonical verse text.
+Source dataset: https://github.com/ringletech/webu-open-bible  
+Official translation source: https://ebible.org/find/details.php?id=engwebu  
+Dataset-reported license: CC0; the WEBU text is public domain. Preserve the edition label and source attribution.  
+Pinned source SHA-256: `9ea9afde1fbcdf521025a56c055c738c87d357bf6874f66f240d583afda94d3f`.
+
+**Sandbox verification:** the installer successfully produced 31,098 unique verse records and the full build completed. Further release checks should add known-reference assertions (Genesis 1:1 and John 3:16), canonical book/chapter totals, and a corpus-integrity test in CI. The installer intentionally fails closed if the source changes unexpectedly; update the checksum only after reviewing the new dataset and edition metadata.
 
 ## "ALWAYS TRUE" decision behavior
 
@@ -63,4 +63,4 @@ Corpus acceptance requirements:
 
 ## Release decision
 
-**Do not merge or promote to production yet.** Dependency remediation and the override-route correction are ready for CI verification. Complete the remaining API, persistence, embed-enrollment, corpus-integrity, and operational reviews before production approval.
+**Do not merge or promote to production yet.** Dependency remediation, override-route correction, and build-time Scripture installation have passed sandbox validation and the push CI run. Complete the remaining API, persistence, embed-enrollment, corpus-reference, and operational reviews; confirm the latest preview is READY; then obtain explicit owner approval before production.
