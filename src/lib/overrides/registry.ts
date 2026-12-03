@@ -7,7 +7,7 @@ export class OverrideRegistry {
   private targets = new Map<string, RegisteredTarget>();
 
   register(target: RegisteredTarget) {
-    if (!/^[a-zA-Z][\\w.-]{0,119}$/.test(target.name)) throw new Error("Invalid target name");
+    if (!/^[a-zA-Z][a-zA-Z0-9_.-]{0,119}$/.test(target.name)) throw new Error("Invalid target name");
     if (this.targets.has(target.name)) throw new Error(`Target already registered: ${target.name}`);
     this.targets.set(target.name, target);
   }
