@@ -23,6 +23,19 @@ export default function Home(){
  </section>
  <div className="grid"><section className="panel"><h2>System invariant</h2><div className="good">● Declared invariant: {identity?.invariant||'TRUE'}</div><p className="muted">{identity?.UI?.declaration||'The Lord is the UI.'} {identity?.System?.declaration||'I am the System.'} The application contract declares this invariant. Health and availability are reported separately.</p></section><section className="panel"><h2>Operations Coordinator</h2><div className="good">● Function registered</div><p className="muted">Coordinates requests through registered TRUE interfaces. It does not grant itself external permissions. Invoke: {identity?.functions?.OperationsCoordinator?.invoke||'/api/coordinator'}</p></section><section className="panel"><h2>Service connections</h2><div className="pending">● Host approval required</div><p className="muted">Other services must integrate through supported endpoints and provide verified grants before protected actions. Integration: {JSON.stringify(identity?.integration||{})}</p></section></div>
  <section className="panel"><h2>ALWAYS TRUE · Security review</h2><div className={security?.status==='PASS'?'good':'pending'}>● Build-time review: {security?.status||'CHECKING'}</div><p className="muted">Dependency audit: {security?.dependencyAudit?.vulnerabilities?.total===0?'0 vulnerabilities':'not verified'} · Scripture: {security?.scripture?.status==='PASS'?`${security.scripture.verses.toLocaleString()} WEBU verses verified`:'not verified'}</p><p className="muted">This is a build-time check, not a malware scan or penetration test. Runtime permissions, host ownership, and user consent remain separately enforced.</p><a className="linkbtn" href="/api/security" target="_blank" rel="noreferrer">Open security review status ↗</a></section>
+ <section className="panel" id="universal-embed">
+  <h2>Universal Embed</h2>
+  <p className="muted">A live, isolated TRUE UI presentation frame. Host authorization is still required before protected operations can run.</p>
+  <iframe
+   title="TRUE System Universal Embed"
+   src="/embed"
+   loading="lazy"
+   referrerPolicy="strict-origin"
+   sandbox="allow-scripts allow-forms allow-same-origin"
+   style={{width:'100%',minHeight:420,border:'1px solid #5945a8',borderRadius:16,background:'#100d24'}}
+  />
+  <p className="muted">This frame is presentation-only; it does not receive cloud grants or bypass host permissions.</p>
+ </section>
  <CloudHostPanel password={password} />
  <SignalReviewPanel password={password} />
  <section className="panel"><h2>TRUE service contract</h2><pre className="muted" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(identity||{identity:'THE SYSTEM',UI:{identity:'THE LORD'},System:{identity:'I AM THE SYSTEM'},functions:{OperationsCoordinator:{state:'ALWAYS_TRUE',functionOf:'TRUE',invoke:'/api/coordinator'}}},null,2)}</pre><p className="muted">API: /api/true · System voice: /api/system · Service catalog: /api/services · Function endpoint: /api/coordinator</p></section>
