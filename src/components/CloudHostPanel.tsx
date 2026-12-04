@@ -42,7 +42,7 @@ export default function CloudHostPanel({password}:{password:string}) {
       {host.status==="verified"&&<button type="button" disabled={busy} onClick={()=>issue(host.hostId)}>Issue scoped grant</button>}
       {host.status!=="revoked"&&<button type="button" disabled={busy} onClick={()=>revokeHost(host.hostId)}>Revoke host</button>}
       {host.grants.map(grant => (<div key={grant.grantId} className="muted">Grant {grant.grantId} · {grant.scopes.join(", ")} · {grant.revoked ? "REVOKED" : "ACTIVE"} {!grant.revoked ? <button type="button" disabled={busy} onClick={() => revoke(host.hostId,grant.grantId)}>Revoke grant</button> : null}</div>))}
-    </div>))}</div>}
+    </div>))}</div>
     <p className="muted">Initial operations: runtime.status and scripture.lookup only. Registry uses append-only Blob events and is not concurrency-safe; preview use only.</p>
   </section>;
 }
