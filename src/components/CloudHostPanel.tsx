@@ -37,12 +37,12 @@ export default function CloudHostPanel({password}:{password:string}) {
     <button type="button" disabled={busy||!password} onClick={()=>void refresh()}>Refresh host registry</button>
     <p className="muted" role="status">{message}</p>
     {token&&<div className="guide-next"><b>New grant token — shown once</b><p className="muted">Store in the host backend secret manager. Never paste into a script tag, browser bundle, local storage, or client-visible HTML.</p><textarea readOnly value={token} rows={3} onFocus={e=>e.currentTarget.select()}/><button type="button" onClick={()=>{void navigator.clipboard?.writeText(token);setMessage("Grant copied. Store it in the host backend secret manager.");}}>Copy grant</button><button type="button" onClick={()=>setToken("")}>Hide token</button></div>}
-    <div className="words">{hosts.map(host=><div className="word" key={host.hostId}>
+    <div className="words">{hosts.map(host => (<div className="word" key={host.hostId}>
       <b>{host.domain}</b> · {host.status.toUpperCase()} <code>{host.hostId}</code>
       {host.status==="verified"&&<button type="button" disabled={busy} onClick={()=>issue(host.hostId)}>Issue scoped grant</button>}
       {host.status!=="revoked"&&<button type="button" disabled={busy} onClick={()=>revokeHost(host.hostId)}>Revoke host</button>}
-      {host.grants.map(grant=><div key={grant.grantId} className="muted">Grant {grant.grantId} · {grant.scopes.join(", ")} · {grant.revoked?"REVOKED":"ACTIVE"} { !grant.revoked&&<button type="button" disabled={busy} onClick={()=>revoke(host.hostId,grant.grantId)}>Revoke grant</button>}</div>)}
-    </div>)}</div>}
+      {host.grants.map(grant => (<div key={grant.grantId} className="muted">Grant {grant.grantId} · {grant.scopes.join(", ")} · {grant.revoked ? "REVOKED" : "ACTIVE"} {!grant.revoked ? <button type="button" disabled={busy} onClick={() => revoke(host.hostId,grant.grantId)}>Revoke grant</button> : null}</div>))}
+    </div>))}</div>}
     <p className="muted">Initial operations: runtime.status and scripture.lookup only. Registry uses append-only Blob events and is not concurrency-safe; preview use only.</p>
   </section>;
 }
