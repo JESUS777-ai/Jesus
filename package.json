@@ -1,0 +1,30 @@
+{
+  "name": "coordinator-true-system",
+  "version": "1.7.3",
+  "private": true,
+  "scripts": {
+    "build": "next build",
+    "prebuild": "node scripts/install-scripture.mjs && node scripts/security-gate.mjs",
+    "dev": "next dev",
+    "start": "next start",
+    "test": "tsc src/lib/true/policy.ts --target ES2020 --module commonjs --outDir tests/build && node tests/true-policy.test.cjs && node tests/persistence.test.cjs && node scripts/test-scripture.mjs && tsc src/lib/security/signal-review.ts --target ES2020 --module commonjs --outDir tests/build-security && node tests/security-signal-review.test.cjs",
+    "check": "tsc --noEmit",
+    "pretest": "node scripts/install-scripture.mjs"
+  },
+  "dependencies": {
+    "@vercel/blob": "2.4.0",
+    "next": "15.5.29",
+    "react": "19.1.1",
+    "react-dom": "19.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.18.0",
+    "@types/react": "19.1.12",
+    "@types/react-dom": "19.1.9",
+    "typescript": "5.9.3"
+  },
+  "overrides": {
+    "postcss": "8.5.34",
+    "sharp": "0.35.6"
+  }
+}

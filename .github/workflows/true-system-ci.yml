@@ -1,0 +1,20 @@
+name: TRUE System CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, "import/true-system-v1.7.3"]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - run: npm test
+      - run: npm run check
+      - run: npm run build
