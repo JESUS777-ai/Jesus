@@ -15,7 +15,7 @@ function requireStorage() {
   if (!process.env.BLOB_READ_WRITE_TOKEN) throw new Error("Cloud registry storage is not configured.");
 }
 function digest(value:string) { return createHash("sha256").update(value).digest("hex"); }
-function safeDomain(input:string) {
+export function normalizeHostDomain(input:string) {
   if (typeof input !== "string" || input.length > 253) throw new Error("Invalid domain.");
   const candidate = input.trim().toLowerCase().replace(/\\.$/, "");
   if (!candidate || candidate.includes("://") || candidate.includes("/") || candidate.includes("@") || candidate.includes(":") || isIP(candidate)) throw new Error("Enter a public domain name without a scheme or path.");
@@ -53,7 +53,7 @@ async function allEvents():Promise<CloudEvent[]> {
 function domainId(domain:string) { return "host_" + digest(domain).slice(0,24); }
 export function allowedCloudScopes() { return [...ALLOWED_SCOPES]; }
 export async function createEnrollment(domainInput:string) {
-  const domain=safeDomain(domainInput), hostId=domainId(domain);
+  const domain=normalizeHostDomain(domainInput), hostId=domainId(domain);
   const challenge=randomBytes(24).toString("hex");
   const expiresAt=new Date(Date.now()+CHALLENGE_TTL_MS).toISOString();
   await append("enrollment_pending",{hostId,domain,challengeHash:digest(challenge),expiresAt});
@@ -117,7 +117,7 @@ export async function revokeHost(hostId:string) {
 }
 export async function authorizeCloudRequest(token:string, hostHeader:string, origin:string|null, requiredScope:string) {
   if (!token || token.length>160 || !token.startsWith("trueg_")) return null;
-  const domain=safeDomain(hostHeader);
+  const domain=normalizeHostDomain(hostHeader);
   if (origin) {
     let originHost:string;
     try { const parsed=new URL(origin); if(parsed.protocol!=="https:" && parsed.hostname!=="localhost") return null; originHost=parsed.hostname.toLowerCase(); }
