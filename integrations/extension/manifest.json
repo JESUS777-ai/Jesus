@@ -1,0 +1,10 @@
+{
+ "manifest_version":3,
+ "name":"TRUE System Host Integration",
+ "version":"1.0.0",
+ "description":"Adds TRUE System to explicitly approved host sites.",
+ "permissions":["storage"],
+ "host_permissions":["https://YOUR-APPROVED-HOST.example/*","https://YOUR-TRUE-SYSTEM.example/*"],
+ "content_scripts":[{"matches":["https://YOUR-APPROVED-HOST.example/*"],"js":["content.js"],"run_at":"document_idle"}],
+ "action":{"default_title":"TRUE System"}
+}
