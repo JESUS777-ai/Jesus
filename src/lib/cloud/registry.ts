@@ -66,7 +66,6 @@ export async function verifyEnrollment(hostId:string) {
   if (!pending) throw new Error("No pending enrollment exists.");
   const domain=String(pending.data.domain||"");
   if (new Date(String(pending.data.expiresAt)).getTime() < Date.now()) throw new Error("Enrollment challenge expired; create a new request.");
-  if (events.some(e=>e.type==="host_revoked"&&e.data.hostId===hostId)) throw new Error("This host is revoked. A new owner review is required.");
   const records=await resolveTxt(CHALLENGE_PREFIX+domain);
   const expectedHash=String(pending.data.challengeHash||"");
   const matched=records.flat().some(value=>value.startsWith("true-system-verification=")&&digest(value.slice("true-system-verification=".length))===expectedHash);
@@ -129,10 +128,10 @@ export async function authorizeCloudRequest(token:string, hostHeader:string, ori
   const grant=events.find(e=>e.type==="grant_issued"&&e.data.tokenHash===tokenHash);
   if (!grant || grant.data.hostId!==domainId(domain) || !Array.isArray(grant.data.scopes) || !grant.data.scopes.includes(requiredScope)) return null;
   const hostEvents=events.filter(e=>e.data.hostId===grant.data.hostId);
-  const verified=hostEvents.some(e=>e.type==="host_verified");
-  const revoked=hostEvents.some(e=>e.type==="host_revoked");
+  const lifecycle=hostEvents.filter(e=>e.type==="host_verified"||e.type==="host_revoked").sort((a,b)=>a.createdAt.localeCompare(b.createdAt)||a.id.localeCompare(b.id));
+  const latestHostState=lifecycle[lifecycle.length-1]?.type;
   const grantRevoked=events.some(e=>e.type==="grant_revoked"&&e.data.grantId===grant.data.grantId);
-  if (!verified || revoked || grantRevoked || new Date(String(grant.data.expiresAt||0)).getTime()<=Date.now()) return null;
+  if (latestHostState!=="host_verified" || grantRevoked || new Date(String(grant.data.expiresAt||0)).getTime()<=Date.now()) return null;
   return {hostId:grant.data.hostId as string,domain,grantId:grant.data.grantId as string,scopes:grant.data.scopes as string[]};
 }
 export async function auditCloudRequest(data:{hostId:string;grantId:string;operation:string;requestId:string}) {
