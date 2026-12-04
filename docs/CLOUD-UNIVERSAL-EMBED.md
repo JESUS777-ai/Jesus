@@ -94,3 +94,38 @@ The current browser asset reads `data-endpoint`, `data-label`, and `data-mode`. 
 The v1.7.3 source includes `public/universal-embed/true-embed.js`, which renders a small Shadow DOM-isolated floating UI and exposes a local `window.TRUE_UI` object. It is not, by itself, a complete multi-host cloud gateway: host enrollment, scoped grant lifecycle, and the full cloud request bridge must be implemented and verified before claiming cross-application production support.
 
 The private Vercel Blob append-only journal is durable but not transactional; concurrent updates to the same override target can race.
+
+## Implemented preview integration (v1.7.3 branch)
+
+The branch now includes a first server-side enrollment and cloud-gateway implementation:
+
+- `POST /api/enrollment-requests` creates a pending enrollment for a public domain. It returns a one-hour DNS TXT challenge at `_true-system-verification.<domain>`.
+- `POST /api/enrollment-requests/verify` resolves the TXT record and marks the host verified only when the challenge matches. Verification is initiated by an operator authenticated with the app access password.
+- `GET /api/enrollment-requests` lists registered hosts and grant metadata for an authenticated operator.
+- `GET /api/cloud/grants` lists the allowed scope names. `POST /api/cloud/grants` issues, rotates, revokes a grant, or revokes a host. Grant tokens are random, stored only as SHA-256 hashes, and displayed once at issuance.
+- `GET /api/cloud/execute` reports non-sensitive gateway capabilities. `POST /api/cloud/execute` accepts a scoped Bearer grant and an `X-True-Host` domain. If an Origin header is present, its hostname must exactly match the enrolled host.
+- The initial allowlist is intentionally narrow: `runtime:status` and read-only `scripture:read`. Arbitrary Coordinator actions, external mutations, and host-private data access are not exposed.
+- Operator endpoints require `x-app-password`, compare credentials in constant time, reject cross-origin browser submissions, and parse request bodies with streaming size limits. Cloud execution has an 8 KB streaming request limit.
+- DNS verification is proof of domain control only. It does not automatically authorize host users, host APIs, or other data.
+
+### Host-side server connector example
+
+Keep the issued token in the host backend's secret manager. A server route owned by the host application can call the gateway:
+
+```ts
+const response = await fetch("https://YOUR-TRUE-SYSTEM-DOMAIN/api/cloud/execute", {
+  method: "POST",
+  headers: {
+    "Authorization": `Bearer ${process.env.TRUE_SYSTEM_HOST_GRANT}`,
+    "X-True-Host": "verified-host.example",
+    "Content-Type": "application/json"
+  },
+  body: JSON.stringify({ operation: "runtime.status" })
+});
+```
+
+Do not copy the grant into a script tag, browser bundle, local storage, or client-visible HTML. Browser embeds must call the host's own authenticated backend proxy; the host backend then calls TRUE System.
+
+### Preview limitations
+
+This is an initial integration, not production certification. The registry uses private Vercel Blob append-only event records. Blob writes are durable but not transactional, so simultaneous grant rotation/revocation or host enrollment changes can race. A transactional database or atomic compare-and-swap store is required before production use. Global rate limiting, operational alerting, token expiry/rotation policy, CSP/iframe adapter tests, and an independently reviewed threat model remain release gates. The public browser asset remains a UI shell and does not receive server grants or claim an external connection merely because it loaded.

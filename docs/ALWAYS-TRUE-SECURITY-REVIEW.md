@@ -38,10 +38,10 @@ Initial clean install reported **7 advisories: 6 high and 1 critical**.
 3. **Rate limiting:** no globally consistent rate limiter is evidenced in the reviewed API routes. Add edge or shared-store rate limits and request-size limits for public-facing endpoints.
 4. **Journal scalability:** reads enumerate and fetch the full private Blob journal. Add bounded pagination, retention, integrity checks, and concurrency-safe state transitions before production scale.
 5. **CSRF and browser origin controls:** validate origin/CSRF protections for cookie-authenticated or browser-driven state changes. Do not rely on CORS alone as authorization.
-6. **Embed enrollment:** the current embed is a UI shell. Domain ownership is unverified until a real proof flow completes; no universal or silent installation is authorized.
+6. **Embed enrollment:** preview branch now includes DNS TXT challenge enrollment, operator-mediated verification, scoped server-side grants, grant/host revocation, and a narrow cloud request bridge. The public browser asset remains a UI shell; domain proof does not grant access to host users or private APIs. Blob event writes are not transactional, so concurrent grant or enrollment changes can race. A transactional store and independent security review are required before production.
 7. **Secrets and logs:** keep all service grants, Blob tokens, and provider keys server-side; redact them from errors, event payloads, and runtime logs.
 8. **Dependency reproducibility:** CI currently uses `npm install`; commit and review a lockfile, then use `npm ci` for deterministic installs.
-9. **Security testing:** add negative tests for malformed Bearer headers, wrong credentials, unauthorized origins, oversized bodies, unsupported actions, protected targets, revoked grants, and concurrent journal writes.
+9. **Security testing:** add negative tests for malformed Bearer headers, wrong credentials, unauthorized origins, oversized bodies, unsupported actions, protected targets, revoked grants, and concurrent journal writes. The new cloud registry test covers domain normalization and the initial scope allowlist; full DNS integration, grant lifecycle, origin enforcement, request-size, and concurrency tests remain outstanding.
 
 ## Scripture corpus integrity
 
@@ -79,3 +79,17 @@ The endpoint stores no raw submitted signal payload and requires the app access 
 ## Release decision
 
 **Do not merge or promote to production yet.** Dependency remediation, override-route correction, Scripture installation, corpus checks, and the build-time security gate have passed sandbox validation. The latest Vercel preview for commit `925b6b2` is READY; signal-triage and product-orientation changes passed the isolated sandbox test, type-check, build, and zero-vulnerability audit. GitHub push and pull-request CI both passed for that commit. Remaining API, persistence, embed-enrollment, and operational reviews are still required. Do not merge or promote to production until those reviews are complete and the owner explicitly approves.
+
+
+## Cloud embed implementation update
+
+The import branch adds:
+- Pending host enrollment with a one-hour DNS TXT challenge.
+- DNS resolution and challenge-hash verification before host status becomes verified.
+- Operator-authenticated host listing, grant issuance, grant rotation, grant revocation, and host revocation.
+- Random scoped Bearer credentials stored as SHA-256 hashes; the raw grant is returned once and must remain in the host backend secret store.
+- A cloud execution endpoint with exact host/domain matching, optional exact Origin hostname validation, streaming 8 KB body cap, and a narrow operation allowlist (`runtime.status`, read-only `scripture.lookup`).
+- Operator endpoints with constant-time app-password comparison, same-origin checks, and streaming body-size caps.
+- A test for public-domain normalization and the allowed scope list.
+
+**Not yet verified:** DNS flow against a real domain controlled by the owner, full grant issue/rotate/revoke integration, external host backend proxy, CORS/iframe behavior, CSP compatibility, distributed rate limiting, transactional persistence, and penetration testing. Blob append-only event storage is explicitly non-transactional and is not suitable as the final concurrency-safe grant registry. The cloud bridge must remain preview-only until these tests and storage changes are complete.
