@@ -17,7 +17,7 @@ function requireStorage() {
 function digest(value:string) { return createHash("sha256").update(value).digest("hex"); }
 export function normalizeHostDomain(input:string) {
   if (typeof input !== "string" || input.length > 253) throw new Error("Invalid domain.");
-  const candidate = input.trim().toLowerCase().replace(/\\.$/, "");
+  const candidate = input.trim().toLowerCase().replace(/\.$/, "");
   if (!candidate || candidate.includes("://") || candidate.includes("/") || candidate.includes("@") || candidate.includes(":") || isIP(candidate)) throw new Error("Enter a public domain name without a scheme or path.");
   const labels = candidate.split(".");
   if (labels.length < 2 || labels.some(label => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) throw new Error("Invalid public domain name.");
