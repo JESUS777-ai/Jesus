@@ -95,8 +95,9 @@ export async function issueGrant(hostId:string, scopesInput:unknown) {
   if (!host || host.status!=="verified") throw new Error("Only a currently verified host can receive a grant.");
   const token="trueg_"+randomBytes(32).toString("base64url");
   const grantId="grant_"+randomUUID();
-  await append("grant_issued",{hostId,grantId,tokenHash:digest(token),scopes:scopesInput,issuedAt:new Date().toISOString()});
-  return {grantId,hostId,scopes:scopesInput,token,warning:"Store this token only in the host's server-side secret store. It is shown once and must never be placed in browser code."};
+  const expiresAt=new Date(Date.now()+30*24*60*60*1000).toISOString();
+  await append("grant_issued",{hostId,grantId,tokenHash:digest(token),scopes:scopesInput,issuedAt:new Date().toISOString(),expiresAt});
+  return {grantId,hostId,scopes:scopesInput,expiresAt,token,warning:"Store this token only in the host's server-side secret store. It is shown once and must never be placed in browser code."};
 }
 export async function revokeGrant(hostId:string,grantId:string) {
   const events=await allEvents();
@@ -120,7 +121,7 @@ export async function authorizeCloudRequest(token:string, hostHeader:string, ori
   const domain=normalizeHostDomain(hostHeader);
   if (origin) {
     let originHost:string;
-    try { const parsed=new URL(origin); if(parsed.protocol!=="https:" && parsed.hostname!=="localhost") return null; originHost=parsed.hostname.toLowerCase(); }
+    try { const parsed=new URL(origin); if(parsed.protocol!=="https:" || parsed.port) return null; originHost=parsed.hostname.toLowerCase(); }
     catch { return null; }
     if (originHost!==domain) return null;
   }
@@ -131,7 +132,7 @@ export async function authorizeCloudRequest(token:string, hostHeader:string, ori
   const verified=hostEvents.some(e=>e.type==="host_verified");
   const revoked=hostEvents.some(e=>e.type==="host_revoked");
   const grantRevoked=events.some(e=>e.type==="grant_revoked"&&e.data.grantId===grant.data.grantId);
-  if (!verified || revoked || grantRevoked) return null;
+  if (!verified || revoked || grantRevoked || new Date(String(grant.data.expiresAt||0)).getTime()<=Date.now()) return null;
   return {hostId:grant.data.hostId as string,domain,grantId:grant.data.grantId as string,scopes:grant.data.scopes as string[]};
 }
 export async function auditCloudRequest(data:{hostId:string;grantId:string;operation:string;requestId:string}) {
