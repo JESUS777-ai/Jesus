@@ -1,25 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
-import { timingSafeEqual } from "node:crypto";
 import { allowedCloudScopes, issueGrant, revokeGrant, revokeHost } from "@/lib/cloud/registry";
+import { isSameOriginAdmin, readJsonBounded } from "@/lib/cloud/http";
 export const runtime = "nodejs";
-function admin(req:NextRequest) {
-  const expected=process.env.APP_ACCESS_PASSWORD||"", supplied=req.headers.get("x-app-password")||"";
-  const a=Buffer.from(expected), b=Buffer.from(supplied);
-  if(!expected||!supplied||a.length!==b.length||!timingSafeEqual(a,b)) return false;
-  const origin=req.headers.get("origin");
-  if(origin) { try { if(new URL(origin).origin!==req.nextUrl.origin) return false; } catch { return false; } }
-  return true;
-}
 export async function GET(req:NextRequest) {
-  if(!admin(req)) return NextResponse.json({error:"Unauthorized"},{status:401});
+  if(!isSameOriginAdmin(req)) return NextResponse.json({error:"Unauthorized"},{status:401});
   return NextResponse.json({allowedScopes:allowedCloudScopes(),credentialStorage:"server-side-only",tokenDisplay:"once-at-issuance"});
 }
 export async function POST(req:NextRequest) {
-  if(!admin(req)) return NextResponse.json({error:"Unauthorized"},{status:401});
-  if(Number(req.headers.get("content-length")||0)>4096) return NextResponse.json({error:"Request too large"},{status:413});
+  if(!isSameOriginAdmin(req)) return NextResponse.json({error:"Unauthorized"},{status:401});
   try {
-    const body=await req.json();
-    if(!body||typeof body!=="object"||Array.isArray(body)||typeof body.action!=="string"||typeof body.hostId!=="string") return NextResponse.json({error:"Invalid grant request."},{status:400});
+    const body=await readJsonBounded(req,4096);
+    if(typeof body.action!=="string"||typeof body.hostId!=="string") return NextResponse.json({error:"Invalid grant request."},{status:400});
     if(body.action==="issue") return NextResponse.json(await issueGrant(body.hostId,body.scopes),{status:201});
     if(body.action==="revoke") {
       if(typeof body.grantId!=="string") return NextResponse.json({error:"grantId is required."},{status:400});
