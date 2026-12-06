@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
+from slowapi.middleware import SlowAPIMiddleware
 
 from .eva_router import route_query
 from .grok_client import generate_with_grok
@@ -24,6 +25,7 @@ app = FastAPI(
     redoc_url=None,
 )
 app.state.limiter = limiter
+app.add_middleware(SlowAPIMiddleware)
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.include_router(messages_router)
 bearer = HTTPBearer(auto_error=False)
