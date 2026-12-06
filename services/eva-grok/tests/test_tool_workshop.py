@@ -94,5 +94,5 @@ def test_tool_spec_cannot_be_approved_before_parent_capability(tmp_path, monkeyp
         {"text": {"type": "string", "description": "Draft text"}}, ["text"],
         "Preview-only; no external calls", ["No post is sent"],
     )
-    with pytest.raises(ValueError, match="parent capability proposal"):
+    with pytest.raises(ValueError, match="linked capability proposal"):
         tool_workshop.decide_tool_spec(spec["id"], "approved")
