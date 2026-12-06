@@ -24,12 +24,14 @@ def test_grok_request_includes_operational_mcp_tools(monkeypatch):
     assert result["answer"] == "Grok response"
     assert result["connected_tools"]["server"] == "eva_true_system"
     assert result["connected_tools"]["tools"] == [
-        "list_approved_messages",
-        "get_approved_message",
+        "list_eva_generated_messages",
+        "get_eva_generated_message",
         "create_task",
         "list_tasks",
         "update_task",
         "run_calculation",
+        "propose_capability",
+        "list_capability_proposals",
     ]
     assert captured["tools"] == [{
         "type": "mcp",
@@ -37,7 +39,8 @@ def test_grok_request_includes_operational_mcp_tools(monkeypatch):
         "server_label": "eva_true_system",
         "server_description": (
             "Eva TRUE System tools: local task creation and management, "
-            "safe arithmetic, and retrieval of human-approved messages. "
+            "safe arithmetic, retrieval of Eva-generated messages, and capability "
+            "proposals for owner review. Proposals cannot activate tools. "
             "No external account, publishing, messaging, or deployment actions."
         ),
         "allowed_tools": grok_client.EVA_MCP_TOOLS,
