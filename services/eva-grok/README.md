@@ -87,3 +87,8 @@ committed `.env` file, logs, or a public issue. The existing Vercel app does
 not deploy this Docker service merely because these files are in its repo;
 deploy this directory as its own container service, then configure any
 authorized caller to use its HTTPS URL.
+
+
+## Router behavior note
+
+The supplied router's DeepSeek-style sign update changes specialist selection bias. Its global-batch auxiliary term is calculated and exposed as telemetry, matching the uploaded source; the current source does not feed that auxiliary value back into selection or bias updates. The API serializes access to the in-process rolling router state so concurrent requests cannot race while changing `top_k` or updating load history. Run one worker/replica until the state is moved to a shared store.
