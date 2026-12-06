@@ -98,6 +98,9 @@ def main() -> int:
 
     print(output.getvalue(), end="")
     print(f"\nSANDBOX_RESULT tests_run={result.testsRun} failures={len(result.failures)} errors={len(result.errors)}")
+    if result.testsRun == 0:
+        print("sandbox test failure: unittest discovery found zero runnable tests", file=sys.stderr)
+        return 2
     return 0 if result.wasSuccessful() else 1
 
 
