@@ -56,7 +56,7 @@ def _write(items: list[CapabilityProposal]) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             json.dump([item.model_dump(mode="json") for item in items], stream, ensure_ascii=False, indent=2)
-            stream.write("\\n")
+            stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temp_name, PROPOSALS_PATH)
