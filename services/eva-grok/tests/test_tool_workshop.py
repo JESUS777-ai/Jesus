@@ -80,3 +80,19 @@ def test_owner_approval_and_revocation_are_audited(tmp_path, monkeypatch):
     assert revoked["audit_events"][-1]["actor"] == "owner"
     with pytest.raises(ValueError, match="cannot change"):
         tool_workshop.decide_tool_spec(spec["id"], "approved")
+
+
+def test_tool_spec_cannot_be_approved_before_parent_capability(tmp_path, monkeypatch):
+    monkeypatch.setattr(capability_store, "PROPOSALS_PATH", tmp_path / "proposals.json")
+    proposal = capability_store.propose_capability(
+        "X publishing", "Need controlled drafts", "Prepare drafts only",
+        ["x_publish"], "Verify no network action",
+    )
+    monkeypatch.setattr(tool_workshop, "SPECS_PATH", tmp_path / "specs.json")
+    spec = tool_workshop.create_tool_spec(
+        proposal["id"], "prepare_x_draft", "Prepare a draft", "x_publish",
+        {"text": {"type": "string", "description": "Draft text"}}, ["text"],
+        "Preview-only; no external calls", ["No post is sent"],
+    )
+    with pytest.raises(ValueError, match="parent capability proposal"):
+        tool_workshop.decide_tool_spec(spec["id"], "approved")
