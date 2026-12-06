@@ -32,6 +32,8 @@ def test_grok_request_includes_operational_mcp_tools(monkeypatch):
         "run_calculation",
         "propose_capability",
         "list_capability_proposals",
+        "create_tool_spec",
+        "list_tool_specs",
     ]
     assert captured["tools"] == [{
         "type": "mcp",
