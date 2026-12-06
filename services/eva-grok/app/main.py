@@ -6,7 +6,7 @@ import os
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -17,6 +17,8 @@ from slowapi.util import get_remote_address
 from .eva_router import route_query
 from .grok_client import generate_with_grok
 from .messages import record_eva_message, router as messages_router
+from .capability_store import list_capability_proposals, decide_capability_proposal
+from .tool_workshop import list_tool_specs, decide_tool_spec
 from .mcp_server import mcp_asgi_app, mcp_server
 
 limiter = Limiter(key_func=get_remote_address, default_limits=["60/minute"])
@@ -24,15 +26,13 @@ limiter = Limiter(key_func=get_remote_address, default_limits=["60/minute"])
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Mounted ASGI sub-app lifespans are not entered by FastAPI. Start MCP's
-    # session manager explicitly for the lifetime of this host application.
     async with mcp_server.session_manager.run():
         yield
 
 
 app = FastAPI(
     title="Eva -> Grok service",
-    version="1.2.0",
+    version="1.3.0",
     docs_url=None,
     redoc_url=None,
     lifespan=lifespan,
@@ -43,6 +43,11 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.include_router(messages_router)
 app.mount("/mcp", mcp_asgi_app)
 bearer = HTTPBearer(auto_error=False)
+
+
+class CapabilityDecisionRequest(BaseModel):
+    decision: str = Field(pattern=r"^(approved|rejected|revoked)$")
+    note: str = Field(default="", max_length=1000)
 
 
 class RouteRequest(BaseModel):
@@ -61,6 +66,42 @@ def require_service_token(
     supplied = credentials.credentials
     if not hmac.compare_digest(expected.encode(), supplied.encode()):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unauthorized")
+
+
+@app.get("/v1/capabilities/proposals", dependencies=[Depends(require_service_token)])
+def get_capability_proposals(status_filter: str | None = None, limit: int = 50) -> dict:
+    """Owner-authenticated review queue. Eva's MCP interface is read/propose only."""
+    try:
+        return list_capability_proposals(status_filter, limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/v1/capabilities/proposals/{proposal_id}/decision", dependencies=[Depends(require_service_token)])
+def decide_capability(proposal_id: str, request: CapabilityDecisionRequest) -> dict:
+    """Owner-authenticated decision endpoint; approval records consent but never runs code."""
+    try:
+        return decide_capability_proposal(proposal_id, request.decision, request.note)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/v1/tools/specifications", dependencies=[Depends(require_service_token)])
+def get_tool_specifications(status_filter: str | None = None, limit: int = 50) -> dict:
+    """Owner-authenticated review queue for declarative tool specifications."""
+    try:
+        return list_tool_specs(status_filter, limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/v1/tools/specifications/{spec_id}/decision", dependencies=[Depends(require_service_token)])
+def decide_tool_specification(spec_id: str, request: CapabilityDecisionRequest) -> dict:
+    """Owner-authenticated review decision; approval does not install or execute a tool."""
+    try:
+        return decide_tool_spec(spec_id, request.decision, request.note)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.get("/health")
