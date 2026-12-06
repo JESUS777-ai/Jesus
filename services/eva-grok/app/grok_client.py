@@ -1,12 +1,19 @@
-"""Server-side xAI Responses API client with Eva's read-only MCP tools."""
+"""Server-side xAI Responses API client with Eva's operational MCP tools."""
 from __future__ import annotations
 
 import os
 
 from openai import OpenAI
 
-EVA_MCP_SERVER_URL = "https://eva-grok-api-production.up.railway.app/mcp"
-EVA_MCP_TOOLS = ["list_approved_messages", "get_approved_message"]
+EVA_MCP_SERVER_URL = "https://eva-grok-api-production.up.railway.app/mcp/"
+EVA_MCP_TOOLS = [
+    "list_approved_messages",
+    "get_approved_message",
+    "create_task",
+    "list_tasks",
+    "update_task",
+    "run_calculation",
+]
 
 
 def generate_with_grok(query: str, eva_context: dict) -> dict:
@@ -24,11 +31,13 @@ def generate_with_grok(query: str, eva_context: dict) -> dict:
 
     instructions = (
         "You are Grok, the downstream expert in an Eva-to-Grok orchestration service. "
-        "Eva has already selected the specialist perspectives below. Use them as task "
-        "context, not as proof that any external action occurred. Be accurate, state "
-        "uncertainty, and never claim to have changed external systems. You may use "
-        "the Eva Approved Messages MCP tools to retrieve only human-approved messages "
-        "when they are relevant; do not imply that unapproved or unpublished messages exist.\n\n"
+        "Eva has selected the specialist perspectives below. Use them as task context, "
+        "not as proof that any external action occurred. You may use Eva's operational "
+        "MCP tools to create and manage local tasks, run safe arithmetic, and retrieve "
+        "human-approved messages. Task changes affect only Eva's local task board. "
+        "Never claim to have sent messages, contacted people, changed external accounts, "
+        "published content, or deployed code. Be accurate, state uncertainty, and verify "
+        "tool results before reporting completion.\n\n"
         f"Eva routing context:\n{eva_context!r}"
     )
     response = client.responses.create(
@@ -39,10 +48,11 @@ def generate_with_grok(query: str, eva_context: dict) -> dict:
             {
                 "type": "mcp",
                 "server_url": EVA_MCP_SERVER_URL,
-                "server_label": "eva_approved_messages",
+                "server_label": "eva_true_system",
                 "server_description": (
-                    "Read-only retrieval of human-approved Eva / TRUE System messages. "
-                    "No publishing, editing, approval, sending, or broadcasting."
+                    "Eva TRUE System tools: local task creation and management, "
+                    "safe arithmetic, and retrieval of human-approved messages. "
+                    "No external account, publishing, messaging, or deployment actions."
                 ),
                 "allowed_tools": EVA_MCP_TOOLS,
             }
@@ -54,8 +64,5 @@ def generate_with_grok(query: str, eva_context: dict) -> dict:
     return {
         "model": model,
         "answer": answer.strip(),
-        "connected_tools": {
-            "server": "eva_approved_messages",
-            "tools": EVA_MCP_TOOLS,
-        },
+        "connected_tools": {"server": "eva_true_system", "tools": EVA_MCP_TOOLS},
     }
