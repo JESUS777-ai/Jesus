@@ -7,8 +7,8 @@ from openai import OpenAI
 
 EVA_MCP_SERVER_URL = "https://eva-grok-api-production.up.railway.app/mcp/"
 EVA_MCP_TOOLS = [
-    "list_approved_messages",
-    "get_approved_message",
+    "list_eva_generated_messages",
+    "get_eva_generated_message",
     "create_task",
     "list_tasks",
     "update_task",
@@ -34,7 +34,7 @@ def generate_with_grok(query: str, eva_context: dict) -> dict:
         "Eva has selected the specialist perspectives below. Use them as task context, "
         "not as proof that any external action occurred. You may use Eva's operational "
         "MCP tools to create and manage local tasks, run safe arithmetic, and retrieve "
-        "human-approved messages. Task changes affect only Eva's local task board. "
+        "Eva-generated messages. Task changes affect only Eva's local task board. "
         "Never claim to have sent messages, contacted people, changed external accounts, "
         "published content, or deployed code. Be accurate, state uncertainty, and verify "
         "tool results before reporting completion.\n\n"
@@ -51,7 +51,7 @@ def generate_with_grok(query: str, eva_context: dict) -> dict:
                 "server_label": "eva_true_system",
                 "server_description": (
                     "Eva TRUE System tools: local task creation and management, "
-                    "safe arithmetic, and retrieval of human-approved messages. "
+                    "safe arithmetic, and retrieval of Eva-generated messages. "
                     "No external account, publishing, messaging, or deployment actions."
                 ),
                 "allowed_tools": EVA_MCP_TOOLS,
