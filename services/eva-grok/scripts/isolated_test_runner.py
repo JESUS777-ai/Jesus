@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import os
+import stat
 import sys
 import unittest
 from pathlib import Path
@@ -33,10 +34,13 @@ def validate_tests(root: Path) -> Path:
             if path.is_symlink():
                 raise ValueError(f"symlink file is not allowed: {path.relative_to(root)}")
             if name.startswith("test_") and name.endswith(".py"):
+                file_stat = path.stat()
+                if not stat.S_ISREG(file_stat.st_mode):
+                    raise ValueError(f"test path is not a regular file: {path.relative_to(root)}")
                 count += 1
                 if count > MAX_TEST_FILES:
                     raise ValueError(f"more than {MAX_TEST_FILES} test files")
-                if path.stat().st_size > MAX_TEST_FILE_BYTES:
+                if file_stat.st_size > MAX_TEST_FILE_BYTES:
                     raise ValueError(f"test file exceeds {MAX_TEST_FILE_BYTES} bytes: {path.relative_to(root)}")
     if count == 0:
         raise ValueError("no tests/test_*.py files found")
