@@ -22,6 +22,15 @@ ALLOWED_CAPABILITIES = {
     "repository_changes",
 }
 CapabilityStatus = Literal["proposed", "approved", "rejected", "revoked"]
+AuditEventType = Literal["proposal_created", "owner_approved", "owner_rejected", "owner_revoked"]
+
+
+class CapabilityAuditEvent(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    event_type: AuditEventType
+    actor: Literal["eva", "owner"]
+    timestamp: str
+    note: str = ""
 
 
 class CapabilityProposal(BaseModel):
@@ -36,6 +45,8 @@ class CapabilityProposal(BaseModel):
     created_at: str
     updated_at: str
     decision_note: str = ""
+    # Defaults preserve compatibility with proposal records written before event history existed.
+    audit_events: list[CapabilityAuditEvent] = Field(default_factory=list)
 
 
 def _read() -> list[CapabilityProposal]:
@@ -86,6 +97,9 @@ def propose_capability(title: str, rationale: str, proposed_behavior: str,
         title=title, rationale=rationale, proposed_behavior=proposed_behavior,
         requested_capabilities=requested_capabilities, test_plan=test_plan,
         created_at=now, updated_at=now,
+        audit_events=[CapabilityAuditEvent(
+            event_type="proposal_created", actor="eva", timestamp=now,
+        )],
     )
     with _LOCK:
         items = _read()
@@ -119,10 +133,23 @@ def decide_capability_proposal(proposal_id: str, decision: Literal["approved", "
             if item.id == proposal_id:
                 if item.status != "proposed" and not (decision == "revoked" and item.status == "approved"):
                     raise ValueError(f"cannot change {item.status} proposal to {decision}")
+                now = datetime.now(timezone.utc).isoformat()
+                event_type = {
+                    "approved": "owner_approved",
+                    "rejected": "owner_rejected",
+                    "revoked": "owner_revoked",
+                }[decision]
                 updated = item.model_copy(update={
                     "status": decision,
-                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                    "updated_at": now,
                     "decision_note": note.strip(),
+                    "audit_events": [
+                        *item.audit_events,
+                        CapabilityAuditEvent(
+                            event_type=event_type, actor="owner",
+                            timestamp=now, note=note.strip(),
+                        ),
+                    ],
                 })
                 items[index] = updated
                 _write(items)
