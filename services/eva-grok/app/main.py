@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hmac
 import os
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Request, status
@@ -10,24 +11,37 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
-from slowapi.util import get_remote_address
 from slowapi.middleware import SlowAPIMiddleware
+from slowapi.util import get_remote_address
 
 from .eva_router import route_query
 from .grok_client import generate_with_grok
 from .messages import router as messages_router
+from .mcp_server import mcp_asgi_app, mcp_server
 
 limiter = Limiter(key_func=get_remote_address, default_limits=["60/minute"])
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Mounted ASGI sub-app lifespans are not entered by FastAPI. Start MCP's
+    # session manager explicitly for the lifetime of this host application.
+    async with mcp_server.session_manager.run():
+        yield
+
+
 app = FastAPI(
     title="Eva -> Grok service",
-    version="1.1.0",
+    version="1.2.0",
     docs_url=None,
     redoc_url=None,
+    lifespan=lifespan,
 )
 app.state.limiter = limiter
 app.add_middleware(SlowAPIMiddleware)
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.include_router(messages_router)
+app.mount("/mcp", mcp_asgi_app)
 bearer = HTTPBearer(auto_error=False)
 
 
