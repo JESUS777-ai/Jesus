@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from app import grok_client
 
 
-def test_grok_request_includes_only_evas_read_only_mcp_tools(monkeypatch):
+def test_grok_request_includes_operational_mcp_tools(monkeypatch):
     captured = {}
 
     class FakeResponses:
@@ -19,22 +19,28 @@ def test_grok_request_includes_only_evas_read_only_mcp_tools(monkeypatch):
     monkeypatch.setenv("XAI_API_KEY", "test-key")
     monkeypatch.setattr(grok_client, "OpenAI", FakeOpenAI)
 
-    result = grok_client.generate_with_grok("Summarize the approved messages", {"selected_specialists": ["writer"]})
+    result = grok_client.generate_with_grok("Create a task to review the connector", {"selected_specialists": ["coder"]})
 
     assert result["answer"] == "Grok response"
+    assert result["connected_tools"]["server"] == "eva_true_system"
     assert result["connected_tools"]["tools"] == [
         "list_approved_messages",
         "get_approved_message",
+        "create_task",
+        "list_tasks",
+        "update_task",
+        "run_calculation",
     ]
     assert captured["tools"] == [{
         "type": "mcp",
-        "server_url": "https://eva-grok-api-production.up.railway.app/mcp",
-        "server_label": "eva_approved_messages",
+        "server_url": "https://eva-grok-api-production.up.railway.app/mcp/",
+        "server_label": "eva_true_system",
         "server_description": (
-            "Read-only retrieval of human-approved Eva / TRUE System messages. "
-            "No publishing, editing, approval, sending, or broadcasting."
+            "Eva TRUE System tools: local task creation and management, "
+            "safe arithmetic, and retrieval of human-approved messages. "
+            "No external account, publishing, messaging, or deployment actions."
         ),
-        "allowed_tools": ["list_approved_messages", "get_approved_message"],
+        "allowed_tools": grok_client.EVA_MCP_TOOLS,
     }]
     assert captured["model"] == "grok-4.7"
 
