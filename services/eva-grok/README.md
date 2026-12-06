@@ -109,7 +109,12 @@ curl -X POST http://localhost:8000/v1/route \
 ```
 
 The authenticated route requires `EVA_SERVICE_TOKEN` and `XAI_API_KEY`.
-`XAI_MODEL` defaults to `grok-4.7`. Calls may incur xAI usage charges.
+`XAI_MODEL` defaults to `grok-4.7`. Each xAI Responses API request also advertises
+Eva's remote MCP server, restricted to `list_approved_messages` and
+`get_approved_message`. This makes those approved-message tools available to
+Grok API requests routed through this service; it does not configure the Grok
+consumer app or any other xAI agent. xAI remote MCP tool usage may incur token
+charges.
 
 ## Tests
 
