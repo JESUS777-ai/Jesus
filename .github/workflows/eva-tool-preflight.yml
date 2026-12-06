@@ -1,0 +1,76 @@
+name: Isolated tool preflight
+
+# Manual-only by design. The workflow definition and preflight program are
+# checked out from main; the candidate ref is mounted read-only in a sandbox.
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: Branch, tag, or commit SHA to inspect (no code is executed)
+        required: true
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+# Keep preflight runs serialized so they cannot contend for runner resources.
+concurrency:
+  group: eva-tool-preflight
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout trusted runner from main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: trusted-runner
+          persist-credentials: false
+
+      - name: Checkout candidate source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target_ref }}
+          path: candidate
+          persist-credentials: false
+
+      - name: Run non-executing preflight in a restricted container
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull python:3.12-slim
+          timeout 90s docker run --rm \
+            --network none \
+            --read-only \
+            --cap-drop ALL \
+            --security-opt no-new-privileges \
+            --pids-limit 64 \
+            --memory 512m \
+            --cpus 1 \
+            --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            --mount "type=bind,src=$PWD/trusted-runner/services/eva-grok/scripts/isolated_preflight.py,dst=/runner.py,readonly" \
+            --mount "type=bind,src=$PWD/candidate,dst=/candidate,readonly" \
+            python:3.12-slim python -I -S /runner.py --self-test
+          timeout 90s docker run --rm \
+            --network none \
+            --read-only \
+            --cap-drop ALL \
+            --security-opt no-new-privileges \
+            --pids-limit 64 \
+            --memory 512m \
+            --cpus 1 \
+            --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+            --mount "type=bind,src=$PWD/trusted-runner/services/eva-grok/scripts/isolated_preflight.py,dst=/runner.py,readonly" \
+            --mount "type=bind,src=$PWD/candidate,dst=/candidate,readonly" \
+            python:3.12-slim python -I -S /runner.py /candidate
+
+      - name: Record inspected revision
+        env:
+          TARGET_REF: ${{ inputs.target_ref }}
+        run: |
+          echo "Candidate ref: $TARGET_REF"
+          git -C candidate rev-parse HEAD
