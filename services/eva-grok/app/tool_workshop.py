@@ -165,6 +165,11 @@ def decide_tool_spec(spec_id: str, decision: Literal["approved", "rejected", "re
         items = _read()
         for index, item in enumerate(items):
             if item.id == spec_id:
+                if decision == "approved":
+                    proposals = list_capability_proposals(limit=100)["proposals"]
+                    parent = next((proposal for proposal in proposals if proposal["id"] == item.proposal_id), None)
+                    if parent is None or parent["status"] != "approved":
+                        raise ValueError("linked capability proposal must be owner-approved first")
                 if item.status != "draft" and not (decision == "revoked" and item.status == "approved"):
                     raise ValueError(f"cannot change {item.status} specification to {decision}")
                 now = datetime.now(timezone.utc).isoformat()
