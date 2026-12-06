@@ -39,7 +39,7 @@ def require_service_token(
 
 @app.get("/health")
 def health() -> dict:
-    return {"ok": True, "service": "eva-grok", "integration": "configured-at-runtime"}
+    return {"ok": True, "service": "eva-grok", "status": "alive"}
 
 
 @app.post("/v1/route", dependencies=[Depends(require_service_token)])
