@@ -16,7 +16,7 @@ from slowapi.util import get_remote_address
 
 from .eva_router import route_query
 from .grok_client import generate_with_grok
-from .messages import router as messages_router
+from .messages import record_eva_message, router as messages_router
 from .mcp_server import mcp_asgi_app, mcp_server
 
 limiter = Limiter(key_func=get_remote_address, default_limits=["60/minute"])
@@ -49,6 +49,7 @@ class RouteRequest(BaseModel):
     query: str = Field(min_length=1, max_length=12_000)
     top_k: int = Field(default=2, ge=1, le=4)
     consistency: float = Field(default=1.0, ge=0.0, le=1.0)
+    save_to_feed: bool = False
 
 
 def require_service_token(
@@ -77,9 +78,20 @@ def route(request: RouteRequest) -> dict:
     except Exception as exc:
         raise HTTPException(status_code=502, detail="The downstream xAI request failed.") from exc
 
+    stored_message = None
+    if request.save_to_feed:
+        answer = result.get("answer") if isinstance(result, dict) else None
+        if not isinstance(answer, str) or not answer.strip():
+            raise HTTPException(status_code=502, detail="Grok returned no message to store.")
+        stored_message = record_eva_message(
+            title=f"Eva response: {request.query[:160]}",
+            body=answer,
+        )
+
     return {
         "ok": True,
         "pipeline": ["eva_router", "xai_responses_api"],
         "eva": context,
         "grok": result,
+        "stored_message": stored_message,
     }
