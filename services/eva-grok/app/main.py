@@ -24,6 +24,7 @@ bearer = HTTPBearer(auto_error=False)
 class RouteRequest(BaseModel):
     query: str = Field(min_length=1, max_length=12_000)
     top_k: int = Field(default=2, ge=1, le=4)
+    consistency: float = Field(default=1.0, ge=0.0, le=1.0)
 
 
 def require_service_token(
@@ -44,7 +45,7 @@ def health() -> dict:
 
 @app.post("/v1/route", dependencies=[Depends(require_service_token)])
 def route(request: RouteRequest) -> dict:
-    context = route_query(request.query, request.top_k)
+    context = route_query(request.query, request.top_k, request.consistency)
     try:
         result = generate_with_grok(request.query, context)
     except RuntimeError as exc:
