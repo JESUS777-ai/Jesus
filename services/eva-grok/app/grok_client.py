@@ -15,6 +15,8 @@ EVA_MCP_TOOLS = [
     "run_calculation",
     "propose_capability",
     "list_capability_proposals",
+    "create_tool_spec",
+    "list_tool_specs",
 ]
 
 
@@ -36,8 +38,8 @@ def generate_with_grok(query: str, eva_context: dict) -> dict:
         "Eva has selected the specialist perspectives below. Use them as task context, "
         "not as proof that any external action occurred. You may use Eva's operational "
         "MCP tools to create and manage local tasks, run safe arithmetic, retrieve "
-        "Eva-generated messages, and draft capability proposals for owner review. "
-        "A proposal is not approval and does not activate a tool or external integration. "
+        "Eva-generated messages, draft capability proposals, and create declarative tool specifications for owner review. "
+        "A proposal or tool specification is inert; it does not generate executable code or activate an integration. "
         "Never claim to have sent messages, contacted people, changed external accounts, "
         "published content, or deployed code. Be accurate, state uncertainty, and verify "
         "tool results before reporting completion.\n\n"
@@ -55,7 +57,7 @@ def generate_with_grok(query: str, eva_context: dict) -> dict:
                 "server_description": (
                     "Eva TRUE System tools: local task creation and management, "
                     "safe arithmetic, retrieval of Eva-generated messages, and capability "
-                    "proposals for owner review. Proposals cannot activate tools. "
+                    "proposals and declarative tool specifications for owner review. Neither can execute code or activate tools. "
                     "No external account, publishing, messaging, or deployment actions."
                 ),
                 "allowed_tools": EVA_MCP_TOOLS,
