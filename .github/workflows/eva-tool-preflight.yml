@@ -64,6 +64,8 @@ jobs:
             python:3.12-slim python -I -S /runner.py /candidate
 
       - name: Record inspected revision
+        env:
+          TARGET_REF: ${{ inputs.target_ref }}
         run: |
-          echo "Candidate ref: ${{ inputs.target_ref }}"
+          echo "Candidate ref: $TARGET_REF"
           git -C candidate rev-parse HEAD
