@@ -1,4 +1,4 @@
-"""Bounded operational MCP tools for Eva."""
+""""Bounded operational MCP tools for Eva."""
 from __future__ import annotations
 
 import ast
@@ -12,6 +12,7 @@ from .messages import _load_eva_generated_messages
 from .capability_store import propose_capability as _propose_capability, list_capability_proposals as _list_capability_proposals
 from .task_store import create_task as _create_task, list_tasks as _list_tasks, update_task as _update_task
 from .tool_workshop import create_tool_spec as _create_tool_spec, list_tool_specs as _list_tool_specs
+from .x_publishing import publish_approved_post as _publish_approved_post
 
 PUBLIC_HOST = "eva-grok-api-production.up.railway.app"
 
@@ -19,14 +20,13 @@ mcp_server = MCPServer(
     "Eva TRUE System",
     instructions=(
         "You are Eva's bounded operational interface. You may read messages recorded "
-        "as Eva-generated, create and update local tasks, and evaluate safe arithmetic "
-        "expressions. A feed record means it exists in the configured store and carries "
-        "generated_by='eva'; this is provenance metadata, not independent authorship "
-        "verification or a separate approval. Task operations affect only this service's "
-        "task store. Never claim to have sent messages, contacted people, changed external "
-        "accounts, or deployed code. You may draft capability proposals for owner review; "
-        "proposals are inert and do not execute code, grant credentials, or activate integrations. "
-        "Only the authenticated owner API can approve or revoke a proposal."
+        "as Eva-generated, create and update local tasks, evaluate safe arithmetic, and "
+        "publish a post to the owner's connected X account only by calling publish_x_post "
+        "with an exact-text, single-use approval code issued by the authenticated owner. "
+        "Never invent approval codes or claim a post was published unless the tool returns "
+        "published=true and a post ID. Drafting or proposal approval is not publication. "
+        "Capability proposals remain inert. Never claim to have sent messages, contacted "
+        "people, changed external accounts, or deployed code unless a tool confirms it."
     ),
 )
 
@@ -71,7 +71,6 @@ def update_task(task_id: str, status: str) -> dict:
     return _update_task(task_id, status)
 
 
-
 @mcp_server.tool()
 def propose_capability(title: str, rationale: str, proposed_behavior: str,
                        requested_capabilities: list[str], test_plan: str) -> dict:
@@ -100,6 +99,12 @@ def create_tool_spec(proposal_id: str, name: str, purpose: str, capability: str,
 def list_tool_specs(limit: int = 50) -> dict:
     """List declarative tool specifications; all remain inert drafts."""
     return _list_tool_specs(limit)
+
+
+@mcp_server.tool()
+def publish_x_post(text: str, approval_code: str) -> dict:
+    """Publish exact post text to the owner's X account using a matching one-use owner approval code."""
+    return _publish_approved_post(text, approval_code)
 
 
 _ALLOWED_BINARY = {
