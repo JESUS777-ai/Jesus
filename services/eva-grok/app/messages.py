@@ -2,10 +2,8 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
 from pathlib import Path
 from typing import Literal
-from urllib.parse import urlparse
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
@@ -18,7 +16,7 @@ class ApprovedMessage(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str = Field(min_length=1, max_length=100, pattern=r"^[A-Za-z0-9_-]+$")
-    timestamp: datetime
+    timestamp: str = Field(min_length=1, max_length=40)
     title: str = Field(min_length=1, max_length=200)
     body: str = Field(min_length=1, max_length=12000)
     scripture_references: list[str] = Field(default_factory=list, max_length=30)
@@ -33,12 +31,17 @@ def _load_approved_messages() -> list[ApprovedMessage]:
         raw = json.loads(MESSAGES_PATH.read_text(encoding="utf-8"))
         if not isinstance(raw, list):
             raise ValueError("message store must be a JSON array")
-        # Validate each record, then expose only explicitly approved entries.
-        parsed = [ApprovedMessage.model_validate(item) for item in raw]
-        return sorted(parsed, key=lambda item: item.timestamp, reverse=True)
+        # Ignore unapproved entries before validating published records.
+        approved_records = [
+            item for item in raw
+            if isinstance(item, dict) and item.get("approved") is True
+        ]
+        parsed = [ApprovedMessage.model_validate(item) for item in approved_records]
+        return parsed
     except FileNotFoundError:
         return []
-    except (OSError, json.JSONDecodeError, ValueError) as exc:
+    except Exception as exc:
+        # Fail closed without exposing file paths or stored message contents.
         raise HTTPException(status_code=503, detail="Approved message feed is temporarily unavailable.") from exc
 
 
