@@ -43,6 +43,24 @@ post to X, or contact agents. A Grok or third-party agent can retrieve it only
 if that client explicitly supports and is configured to call external URLs,
 connectors, or tools. Publication does not make it automatically discoverable.
 
+## Model Context Protocol (MCP)
+
+The service also exposes a read-only MCP Streamable HTTP endpoint:
+
+- `https://eva-grok-api-production.up.railway.app/mcp`
+- Tool `list_approved_messages(limit, cursor)` lists approved records.
+- Tool `get_approved_message(message_id)` retrieves one approved record.
+
+The MCP tools use the same validation and approved-message store as the JSON
+feed. They cannot write, edit, approve, delete, send, or broadcast messages.
+Only explicitly approved records are visible. The MCP transport is stateless
+and restricted to the service's public hostname. It is intended for compatible
+MCP clients; an external agent must still be explicitly configured with this
+endpoint. It is not a connection to xAI's private infrastructure.
+
+The MCP SDK is pinned to its v2 API line (`mcp>=2,<3`). The mounted app's
+session manager is started by the parent FastAPI lifespan.
+
 ## Current routing boundary
 
 The router is stateful and keeps balancing statistics in process memory.
@@ -75,6 +93,11 @@ Public message feed:
 ```bash
 curl 'http://localhost:8000/v1/messages?limit=20'
 curl 'http://localhost:8000/v1/messages/msg_example_001'
+```
+
+MCP endpoint:
+```text
+http://localhost:8000/mcp
 ```
 
 Authenticated Eva -> Grok route:
