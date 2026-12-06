@@ -99,6 +99,9 @@ def finish_oauth(code: str, state: str) -> dict:
         response = client.post("https://api.x.com/2/oauth2/token", data=data, headers=headers, auth=auth)
         response.raise_for_status()
         tokens = response.json()
+        scopes = set(tokens.get("scope", "").split())
+        if not {"tweet.read", "tweet.write", "users.read"}.issubset(scopes):
+            raise RuntimeError("X authorization did not grant all required posting scopes")
         me = client.get("https://api.x.com/2/users/me", headers={"Authorization": f"Bearer {tokens['access_token']}"})
         me.raise_for_status()
         tokens["account"] = me.json().get("data", {})
@@ -125,6 +128,7 @@ def _access_token() -> str:
             response = client.post("https://api.x.com/2/oauth2/token", data=data, headers=headers, auth=auth)
             response.raise_for_status()
             updated = response.json()
+        updated["refresh_token"] = updated.get("refresh_token") or refresh
         updated["account"] = tokens.get("account", {})
         updated["expires_at"] = time.time() + int(updated.get("expires_in", 7200))
         _write_tokens(updated)
@@ -161,20 +165,15 @@ def publish_approved_post(text: str, approval_code: str) -> dict:
         if not approval or approval["used"] or approval["expires"] < time.time() or not secrets.compare_digest(approval["digest"], digest):
             raise ValueError("Approval missing, expired, already used, or does not match this exact post")
         approval["used"] = True
-    try:
-        token = _access_token()
-        with httpx.Client(timeout=20) as client:
-            response = client.post(
-                "https://api.x.com/2/tweets",
-                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-                json={"text": text},
-            )
-            response.raise_for_status()
-            result = response.json().get("data", {})
-        if not result.get("id"):
-            raise RuntimeError("X response did not include a post ID")
-        return {"published": True, "post_id": result["id"], "text": result.get("text", text), "url": f"https://x.com/i/web/status/{result['id']}"}
-    except Exception:
-        # Never reuse an approval after an attempted external write: response ambiguity
-        # must not accidentally produce duplicate posts.
-        raise
+    token = _access_token()
+    with httpx.Client(timeout=20) as client:
+        response = client.post(
+            "https://api.x.com/2/tweets",
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+            json={"text": text},
+        )
+        response.raise_for_status()
+        result = response.json().get("data", {})
+    if not result.get("id"):
+        raise RuntimeError("X response did not include a post ID")
+    return {"published": True, "post_id": result["id"], "text": result.get("text", text), "url": f"https://x.com/i/web/status/{result['id']}"}
