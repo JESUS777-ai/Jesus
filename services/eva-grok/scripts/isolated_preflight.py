@@ -34,6 +34,12 @@ def inspect_candidate(root: Path) -> list[str]:
     findings: list[str] = []
     for path in python_files(root):
         relative = path.relative_to(root).as_posix()
+        if path.is_symlink():
+            findings.append(f"{relative}: symbolic links are not allowed")
+            continue
+        if path.stat().st_size > MAX_FILE_BYTES:
+            findings.append(f"{relative}: exceeds {MAX_FILE_BYTES} byte limit")
+            continue
         raw = path.read_bytes()
         if len(raw) > MAX_FILE_BYTES:
             findings.append(f"{relative}: exceeds {MAX_FILE_BYTES} byte limit")
@@ -53,9 +59,9 @@ def self_test() -> int:
 
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
-        (root / "valid.py").write_text("def add(a, b):\\n    return a + b\\n", encoding="utf-8")
+        (root / "valid.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
         assert inspect_candidate(root) == []
-        (root / "invalid.py").write_text("def broken(:\\n", encoding="utf-8")
+        (root / "invalid.py").write_text("def broken(:\n", encoding="utf-8")
         assert any("invalid.py" in item for item in inspect_candidate(root))
     print("preflight self-test: PASS")
     return 0
