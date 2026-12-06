@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Trusted unittest launcher for candidate code inside a disposable sandbox.
+"""Trusted pytest launcher for candidate code inside a disposable sandbox.
 
 Candidate tests ARE executed by this program. Run only inside the documented
 ephemeral, network-disabled container; never on the Actions host.
@@ -11,44 +11,44 @@ import contextlib
 import os
 import stat
 import sys
-import unittest
 from pathlib import Path
 
 MAX_TEST_FILES = 500
 MAX_TEST_FILE_BYTES = 1_000_000
 
 
-def validate_tests(root: Path) -> Path:
-    tests = root / "tests"
-    if not root.is_dir() or tests.is_symlink() or not tests.is_dir():
-        raise ValueError("candidate must contain a real, non-symlink tests/ directory")
+def validate_tests(service_root: Path) -> Path:
+    tests = service_root / "tests"
+    if not service_root.is_dir() or tests.is_symlink() or not tests.is_dir():
+        raise ValueError("candidate must contain a real, non-symlink services/eva-grok/tests/ directory")
 
     count = 0
     for current, dirs, names in os.walk(tests, followlinks=False):
         base = Path(current)
         for name in list(dirs):
-            if (base / name).is_symlink():
-                raise ValueError(f"symlink directory is not allowed: {(base / name).relative_to(root)}")
+            path = base / name
+            if path.is_symlink():
+                raise ValueError(f"symlink directory is not allowed: {path.relative_to(service_root)}")
         for name in names:
             path = base / name
             if path.is_symlink():
-                raise ValueError(f"symlink file is not allowed: {path.relative_to(root)}")
+                raise ValueError(f"symlink file is not allowed: {path.relative_to(service_root)}")
             if name.startswith("test_") and name.endswith(".py"):
                 file_stat = path.stat()
                 if not stat.S_ISREG(file_stat.st_mode):
-                    raise ValueError(f"test path is not a regular file: {path.relative_to(root)}")
+                    raise ValueError(f"test path is not a regular file: {path.relative_to(service_root)}")
                 count += 1
                 if count > MAX_TEST_FILES:
                     raise ValueError(f"more than {MAX_TEST_FILES} test files")
                 if file_stat.st_size > MAX_TEST_FILE_BYTES:
-                    raise ValueError(f"test file exceeds {MAX_TEST_FILE_BYTES} bytes: {path.relative_to(root)}")
+                    raise ValueError(f"test file exceeds {MAX_TEST_FILE_BYTES} bytes: {path.relative_to(service_root)}")
     if count == 0:
-        raise ValueError("no tests/test_*.py files found")
+        raise ValueError("no services/eva-grok/tests/test_*.py files found")
     return tests
 
 
 class BoundedOutput:
-    """Limit Python-level test output while preserving a writable text stream."""
+    """Limit Python-level pytest output while preserving a writable text stream."""
     encoding = "utf-8"
 
     def __init__(self, limit: int = 64_000):
@@ -78,34 +78,39 @@ class BoundedOutput:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("candidate")
+    parser.add_argument("candidate_service")
     args = parser.parse_args()
-    root = Path(args.candidate).resolve()
+    service_root = Path(args.candidate_service).resolve()
 
     try:
-        tests = validate_tests(root)
+        tests = validate_tests(service_root)
     except (OSError, ValueError) as exc:
         print(f"sandbox preflight failed: {exc}", file=sys.stderr)
         return 2
 
-    # Candidate imports and tests execute from this point onward. This script
-    # is trusted and mounted read-only; candidate files are mounted read-only.
-    sys.path.insert(0, str(root))
+    # Candidate imports and tests execute from this point onward. The trusted
+    # launcher is mounted read-only; candidate files are mounted read-only.
+    sys.path.insert(0, str(service_root))
+    os.environ["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
+
+    try:
+        import pytest
+    except Exception as exc:
+        print(f"sandbox runner dependency failure: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 2
+
     output = BoundedOutput()
-    suite = unittest.defaultTestLoader.discover(
-        start_dir=str(tests),
-        pattern="test_*.py",
-        top_level_dir=str(tests),
-    )
     with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-        result = unittest.TextTestRunner(stream=output, verbosity=2).run(suite)
+        exit_code = int(pytest.main([
+            "-q",
+            "--disable-warnings",
+            "-p", "no:cacheprovider",
+            str(tests),
+        ]))
 
     print(output.getvalue(), end="")
-    print(f"\nSANDBOX_RESULT tests_run={result.testsRun} failures={len(result.failures)} errors={len(result.errors)}")
-    if result.testsRun == 0:
-        print("sandbox test failure: unittest discovery found zero runnable tests", file=sys.stderr)
-        return 2
-    return 0 if result.wasSuccessful() else 1
+    print(f"\nSANDBOX_RESULT pytest_exit_code={exit_code}")
+    return 0 if exit_code == 0 else (2 if exit_code == 5 else 1)
 
 
 if __name__ == "__main__":
