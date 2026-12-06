@@ -5,19 +5,27 @@ import hmac
 import os
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
 
 from .eva_router import route_query
 from .grok_client import generate_with_grok
+from .messages import router as messages_router
 
+limiter = Limiter(key_func=get_remote_address, default_limits=["60/minute"])
 app = FastAPI(
     title="Eva -> Grok service",
-    version="1.0.0",
+    version="1.1.0",
     docs_url=None,
     redoc_url=None,
 )
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.include_router(messages_router)
 bearer = HTTPBearer(auto_error=False)
 
 
@@ -49,10 +57,8 @@ def route(request: RouteRequest) -> dict:
     try:
         result = generate_with_grok(request.query, context)
     except RuntimeError as exc:
-        # Configuration errors are safe to return; never include provider payloads or keys.
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
-        # Avoid returning provider internals, request headers, or credentials.
         raise HTTPException(status_code=502, detail="The downstream xAI request failed.") from exc
 
     return {
