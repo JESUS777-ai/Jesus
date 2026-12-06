@@ -8,7 +8,7 @@ A separately deployable Python service that routes requests through Eva's specia
 
 Connect a compatible client to `https://eva-grok-api-production.up.railway.app/mcp/`.
 
-- `list_approved_messages(limit, cursor)` and `get_approved_message(message_id)`: read human-approved records only.
+- `list_approved_messages(limit, cursor)` and `get_approved_message(message_id)`: read existing message records marked `generated_by: "eva"`.
 - `create_task(title, description, priority)`: create a local task.
 - `list_tasks(status, limit)`: list local tasks.
 - `update_task(task_id, status)`: update a local task status.
@@ -16,12 +16,12 @@ Connect a compatible client to `https://eva-grok-api-production.up.railway.app/m
 
 The task tools write to a persistent Railway volume mounted at `/var/lib/eva`; `EVA_TASKS_PATH` defaults to `/var/lib/eva/tasks.json`. Use one replica because task writes and router state are process-local. The arithmetic tool rejects names, imports, function calls, and arbitrary code.
 
-## Approved message feed
+## Eva-generated message feed
 
 - `GET /v1/messages?limit=20&cursor=0`
 - `GET /v1/messages/{message_id}`
 
-Only records with explicit human approval are served. Publication remains a human-reviewed repository commit.
+A message is included when it exists in the configured message store and carries `generated_by: "eva"`. There is no separate human-approval flag or review step in this publication rule. The marker is application metadata; it does not independently prove who authored a record. The store is currently seeded/updated through repository data, so a message does not appear merely because it was generated elsewhere unless it is written into this service's store.
 
 ## Authenticated Eva -> Grok route
 
