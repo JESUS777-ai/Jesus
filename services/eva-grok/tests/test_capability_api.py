@@ -43,6 +43,7 @@ def test_tool_spec_review_api_is_owner_authenticated(monkeypatch, tmp_path):
         "X publishing", "Need controlled drafts", "Prepare drafts only",
         ["x_publish"], "Verify no network action",
     )
+    capability_store.decide_capability_proposal(proposal["id"], "approved", "Parent scope reviewed")
     spec = tool_workshop.create_tool_spec(
         proposal["id"], "prepare_x_draft", "Prepare a draft", "x_publish",
         {"text": {"type": "string", "description": "Draft text"}}, ["text"],
