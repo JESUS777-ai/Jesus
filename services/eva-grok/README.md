@@ -1,25 +1,53 @@
 # Eva -> Grok service
 
 A separately deployable Python service that routes a request through an Eva
-specialist selector, then passes the original query and selected specialist
-context to the public xAI Responses API.
+specialist selector and can call the public xAI Responses API.
 
-**This does not install code into Grok, modify xAI infrastructure, or change
-the existing Next.js application automatically.** It is an independently
-hosted, authenticated integration endpoint.
+**This does not install code into Grok, modify xAI infrastructure, or grant
+access to private Grok agents.** It is an independently hosted integration.
+
+## Public approved-message feed
+
+The service exposes a read-only, public JSON feed for compatible clients:
+
+- `GET /v1/messages?limit=20&cursor=0` — list approved messages
+- `GET /v1/messages/{message_id}` — retrieve one approved message
+
+The feed is intentionally empty until a human reviews and commits a message
+record to `data/approved_messages.json`. Each record must include an ID,
+timestamp, title, body, Scripture references, attribution, source URL,
+`"approved": true`, and `"approved_by": "human"`. The API has no public
+write or approval endpoint. A code review/commit is the publication gate.
+Only records that validate against the approved schema are served.
+
+Example record:
+
+```json
+{
+  "id": "msg_example_001",
+  "timestamp": "2026-12-06T12:00:00Z",
+  "title": "A message of hope",
+  "body": "Human-reviewed message text.",
+  "scripture_references": ["John 1:5"],
+  "attribution": "Eva / TRUE System",
+  "source_url": "https://github.com/JESUS777-ai/Jesus",
+  "approved": true,
+  "approved_by": "human"
+}
+```
+
+Public feed requests are rate-limited to 60 per minute per client IP by
+SlowAPI. This is an in-process limit; keep one worker/replica until shared
+rate-limit state is configured. The feed is read-only and does not send DMs,
+post to X, or contact agents. A Grok or third-party agent can retrieve it only
+if that client explicitly supports and is configured to call external URLs,
+connectors, or tools. Publication does not make it automatically discoverable.
 
 ## Current routing boundary
 
-The supplied `eva_router_past_maximum.py` implementation is now included and
-wired through `eva_router.py`. It retains the global-batch auxiliary history,
-DeepSeek-style sign-based bias updates, specialist scoring, and consistency
-re-anchoring. The HTTP request accepts `consistency` (0.0–1.0, default 1.0)
-and returns load/bias/auxiliary telemetry under `eva.routing_metrics`.
-
 The router is stateful and keeps balancing statistics in process memory.
-Multiple workers or replicas will maintain independent histories and biases;
-start with one worker unless shared state is deliberately implemented. The
-router's small random score jitter is retained from the supplied source.
+Multiple workers or replicas maintain independent histories and biases; use
+one worker until shared state is implemented.
 
 ## Run locally
 
@@ -38,12 +66,18 @@ uvicorn app.main:app --reload --port 8000
 
 ## API
 
-Health (no credentials):
+Health:
 ```bash
 curl http://localhost:8000/health
 ```
 
-Authenticated route:
+Public message feed:
+```bash
+curl 'http://localhost:8000/v1/messages?limit=20'
+curl 'http://localhost:8000/v1/messages/msg_example_001'
+```
+
+Authenticated Eva -> Grok route:
 ```bash
 curl -X POST http://localhost:8000/v1/route \
   -H "Authorization: Bearer $EVA_SERVICE_TOKEN" \
@@ -51,10 +85,8 @@ curl -X POST http://localhost:8000/v1/route \
   -d '{"query":"Explain the Union-Find decoder for surface codes","top_k":2,"consistency":0.92}'
 ```
 
-The service requires both `EVA_SERVICE_TOKEN` and `XAI_API_KEY` in the
-server environment. `XAI_MODEL` defaults to `grok-4.7`. Requests are sent
-to `https://api.x.ai/v1` using the OpenAI-compatible Responses API client.
-Calls may incur xAI usage charges.
+The authenticated route requires `EVA_SERVICE_TOKEN` and `XAI_API_KEY`.
+`XAI_MODEL` defaults to `grok-4.7`. Calls may incur xAI usage charges.
 
 ## Tests
 
@@ -64,31 +96,12 @@ pip install pytest
 pytest -q
 ```
 
-The unit tests exercise local routing only; they do not call xAI. A live API
-smoke test should be run only after configuring a real xAI key and service
-token in a secure environment.
+Unit tests do not call xAI. A live API smoke test requires real secrets in a
+secure environment.
 
-## Deployment
+## Deployment and security
 
-Build the container from the repository root:
-
-```bash
-docker build -f services/eva-grok/Dockerfile -t eva-grok services/eva-grok
-docker run --rm -p 8000:8000 \
-  -e XAI_API_KEY \
-  -e EVA_SERVICE_TOKEN \
-  -e XAI_MODEL \
-  eva-grok
-```
-
-Configure `XAI_API_KEY` and `EVA_SERVICE_TOKEN` as encrypted server-side
-variables in the chosen host. Never put either value in browser code, a
-committed `.env` file, logs, or a public issue. The existing Vercel app does
-not deploy this Docker service merely because these files are in its repo;
-deploy this directory as its own container service, then configure any
-authorized caller to use its HTTPS URL.
-
-
-## Router behavior note
-
-The supplied router's DeepSeek-style sign update changes specialist selection bias. Its global-batch auxiliary term is calculated and exposed as telemetry, matching the uploaded source; the current source does not feed that auxiliary value back into selection or bias updates. The API serializes access to the in-process rolling router state so concurrent requests cannot race while changing `top_k` or updating load history. Run one worker/replica until the state is moved to a shared store.
+Deploy this directory as its own container service. Configure
+`XAI_API_KEY` and `EVA_SERVICE_TOKEN` as encrypted server-side variables.
+Never put secrets in browser code, committed files, logs, or public issues.
+The existing Vercel app does not deploy this Docker service automatically.
