@@ -1,4 +1,4 @@
-"""Declarative tool workshop: records reviewable specs, never executes generated code."""
+"""Declarative tool workshop: reviewable specifications only; no generated code is executed."""
 from __future__ import annotations
 
 import json
@@ -18,12 +18,21 @@ from .capability_store import ALLOWED_CAPABILITIES, list_capability_proposals
 SPECS_PATH = Path(os.environ.get("EVA_TOOL_SPECS_PATH", "/var/lib/eva/tool-specs.json"))
 _LOCK = threading.RLock()
 PrimitiveType = Literal["string", "integer", "number", "boolean"]
+SpecStatus = Literal["draft", "approved", "rejected", "revoked"]
 
 
 class ToolInputField(BaseModel):
     model_config = ConfigDict(extra="forbid")
     type: PrimitiveType
     description: str = Field(min_length=1, max_length=500)
+
+
+class ToolSpecAuditEvent(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    event_type: Literal["spec_created", "owner_approved", "owner_rejected", "owner_revoked"]
+    actor: Literal["eva", "owner"]
+    timestamp: str
+    note: str = ""
 
 
 class ToolSpecification(BaseModel):
@@ -37,8 +46,11 @@ class ToolSpecification(BaseModel):
     required_fields: list[str] = Field(default_factory=list, max_length=20)
     implementation_plan: str = Field(min_length=1, max_length=4000)
     test_cases: list[str] = Field(min_length=1, max_length=20)
-    status: Literal["draft"] = "draft"
+    status: SpecStatus = "draft"
     created_at: str
+    updated_at: str
+    decision_note: str = ""
+    audit_events: list[ToolSpecAuditEvent] = Field(default_factory=list)
 
     @field_validator("capability")
     @classmethod
@@ -121,7 +133,8 @@ def create_tool_spec(proposal_id: str, name: str, purpose: str, capability: str,
         id=f"tool_{uuid4().hex[:16]}", proposal_id=proposal_id, name=name,
         purpose=purpose, capability=capability, input_fields=input_fields,
         required_fields=required_fields, implementation_plan=implementation_plan,
-        test_cases=test_cases, created_at=now,
+        test_cases=test_cases, created_at=now, updated_at=now,
+        audit_events=[ToolSpecAuditEvent(event_type="spec_created", actor="eva", timestamp=now)],
     )
     with _LOCK:
         items = _read()
@@ -130,10 +143,46 @@ def create_tool_spec(proposal_id: str, name: str, purpose: str, capability: str,
     return spec.model_dump(mode="json")
 
 
-def list_tool_specs(limit: int = 50) -> dict:
+def list_tool_specs(status: str | None = None, limit: int = 50) -> dict:
+    if status is not None and status not in {"draft", "approved", "rejected", "revoked"}:
+        raise ValueError("invalid tool specification status")
     if not 1 <= limit <= 100:
         raise ValueError("limit must be between 1 and 100")
     with _LOCK:
         items = _read()
+    if status:
+        items = [item for item in items if item.status == status]
     items.sort(key=lambda item: item.created_at, reverse=True)
     return {"specifications": [item.model_dump(mode="json") for item in items[:limit]], "count": len(items)}
+
+
+def decide_tool_spec(spec_id: str, decision: Literal["approved", "rejected", "revoked"], note: str = "") -> dict:
+    if not re.fullmatch(r"tool_[a-f0-9]{16}", spec_id):
+        raise ValueError("invalid tool specification id")
+    if len(note) > 1000:
+        raise ValueError("decision note must be at most 1000 characters")
+    with _LOCK:
+        items = _read()
+        for index, item in enumerate(items):
+            if item.id == spec_id:
+                if item.status != "draft" and not (decision == "revoked" and item.status == "approved"):
+                    raise ValueError(f"cannot change {item.status} specification to {decision}")
+                now = datetime.now(timezone.utc).isoformat()
+                event_type = {
+                    "approved": "owner_approved",
+                    "rejected": "owner_rejected",
+                    "revoked": "owner_revoked",
+                }[decision]
+                updated = item.model_copy(update={
+                    "status": decision,
+                    "updated_at": now,
+                    "decision_note": note.strip(),
+                    "audit_events": [
+                        *item.audit_events,
+                        ToolSpecAuditEvent(event_type=event_type, actor="owner", timestamp=now, note=note.strip()),
+                    ],
+                })
+                items[index] = updated
+                _write(items)
+                return updated.model_dump(mode="json")
+    raise ValueError("tool specification not found")
