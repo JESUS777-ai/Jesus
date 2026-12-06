@@ -118,7 +118,8 @@ class EvaRouterPastMaximum:
         for agent in self.agents:
             delta = 1.0 if agent in selected else 0.0
             self.load[agent.name] = (self.load[agent.name] * (self.total_steps - 1) + delta) / self.total_steps
-        target = 1.0 / max(len([agent for agent in self.agents if agent.name != "reanchor"]), 1)
+        active_agent_count = max(len([agent for agent in self.agents if agent.name != "reanchor"]), 1)
+        target = min(self.top_k, active_agent_count) / active_agent_count
         self.ds_bias.update(self.load, target)
         return selected
 
