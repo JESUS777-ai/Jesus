@@ -71,6 +71,9 @@ class BoundedOutput:
     def flush(self) -> None:
         return None
 
+    def isatty(self) -> bool:
+        return False
+
     def getvalue(self) -> str:
         result = "".join(self.parts)
         return result + ("\n[output truncated by trusted runner]\n" if self.truncated else "")
