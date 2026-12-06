@@ -35,7 +35,7 @@ def test_public_feed_is_empty_by_default_when_store_is_empty(tmp_path, monkeypat
 
 def test_only_explicitly_approved_messages_are_returned(tmp_path, monkeypatch):
     path = tmp_path / "approved_messages.json"
-    path.write_text(json.dumps([_record("approved-1")]), encoding="utf-8")
+    path.write_text(json.dumps([_record("approved-1"), _record("pending-1", approved=False)]), encoding="utf-8")
     monkeypatch.setattr(messages_module, "MESSAGES_PATH", path)
     response = client.get("/v1/messages")
     assert response.status_code == 200
