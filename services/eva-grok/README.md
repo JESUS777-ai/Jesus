@@ -13,8 +13,9 @@ Connect a compatible client to `https://eva-grok-api-production.up.railway.app/m
 - `list_tasks(status, limit)`: list local tasks.
 - `update_task(task_id, status)`: update a local task status.
 - `run_calculation(expression)`: evaluate bounded arithmetic only.
+- `propose_capability(...)` and `list_capability_proposals(status, limit)`: prepare and inspect capability proposals; neither tool can approve or activate them.
 
-The task tools write to a persistent Railway volume mounted at `/var/lib/eva`; `EVA_TASKS_PATH` defaults to `/var/lib/eva/tasks.json`. Use one replica because task writes and router state are process-local. The arithmetic tool rejects names, imports, function calls, and arbitrary code.
+The task and capability proposal stores write to a persistent Railway volume mounted at `/var/lib/eva`; `EVA_TASKS_PATH` defaults to `/var/lib/eva/tasks.json`. Use one replica because task writes and router state are process-local. The arithmetic tool rejects names, imports, function calls, and arbitrary code.
 
 ## Eva-generated message feed
 
