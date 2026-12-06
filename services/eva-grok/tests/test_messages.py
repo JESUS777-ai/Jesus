@@ -62,3 +62,14 @@ def test_feed_supports_offset_pagination(tmp_path, monkeypatch):
     response = client.get("/v1/messages?limit=2")
     assert [m["id"] for m in response.json()["messages"]] == ["one", "two"]
     assert response.json()["next_cursor"] == 2
+
+
+def test_record_eva_message_persists_with_server_assigned_provenance(tmp_path, monkeypatch):
+    path = tmp_path / "messages.json"
+    monkeypatch.setattr(messages_module, "MESSAGES_PATH", path)
+    created = messages_module.record_eva_message("A title", "A generated body")
+    assert created["generated_by"] == "eva"
+    assert created["id"].startswith("eva-")
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    assert stored == [created]
+    assert messages_module._load_eva_generated_messages()[0].id == created["id"]
