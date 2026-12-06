@@ -14,7 +14,7 @@ Connect a compatible client to `https://eva-grok-api-production.up.railway.app/m
 - `update_task(task_id, status)`: update a local task status.
 - `run_calculation(expression)`: evaluate bounded arithmetic only.
 
-The task tools write only to this service's local JSON task store. They do not post, email, message, deploy, spend money, access user accounts, or perform external actions. Tasks are stored in the container filesystem; unless a persistent Railway volume is mounted at the data directory, redeploys may reset this store. Use one replica because task writes and router state are process-local. The arithmetic tool rejects names, imports, function calls, and arbitrary code.
+The task tools write to a persistent Railway volume mounted at `/var/lib/eva`; `EVA_TASKS_PATH` defaults to `/var/lib/eva/tasks.json`. Use one replica because task writes and router state are process-local. The arithmetic tool rejects names, imports, function calls, and arbitrary code.
 
 ## Approved message feed
 
@@ -25,11 +25,11 @@ Only records with explicit human approval are served. Publication remains a huma
 
 ## Authenticated Eva -> Grok route
 
-`POST /v1/route` requires `EVA_SERVICE_TOKEN` and `XAI_API_KEY`. Configure both as encrypted server-side Railway variables; never put secrets in browser code or committed files. `XAI_MODEL` defaults to `grok-4.7`.
+`POST /v1/route` requires `EVA_SERVICE_TOKEN` and `XAI_API_KEY`. Configure both as encrypted server-side Railway variables; never put secrets in browser code or committed files. `XAI_MODEL` defaults to `grok-4.7`. Requests advertise the operational MCP tool allowlist above through the xAI Responses API.
 
 ## Safety boundary
 
-Eva can create and manage local tasks and perform safe calculations without confirmation because those actions are reversible and confined to this service. External or consequential actions are intentionally not exposed as tools. Add each external integration separately with scoped credentials, audit logging, and explicit confirmation for irreversible actions.
+Eva can create and manage local tasks and perform safe calculations. External or consequential actions are not exposed as tools. Add each external integration separately with scoped credentials, audit logging, and explicit confirmation for irreversible actions.
 
 ## Run locally
 

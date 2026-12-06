@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-import re
+import os
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-TASKS_PATH = Path(__file__).resolve().parent.parent / "data" / "tasks.json"
+TASKS_PATH = Path(os.environ.get("EVA_TASKS_PATH", "/var/lib/eva/tasks.json"))
 _LOCK = threading.RLock()
 
 
