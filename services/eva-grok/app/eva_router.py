@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Any
+from threading import RLock
 
 from .eva_router_past_maximum import Agent, ConsistencyVector, EvaRouterPastMaximum
 
@@ -29,15 +30,25 @@ _AGENTS = [
 _ROUTER = EvaRouterPastMaximum(_AGENTS, top_k=2, aux_window=64,
                                aux_alpha=0.01, bias_update_rate=0.01,
                                consistency_threshold=0.75)
+_ROUTER_LOCK = RLock()
 
 
 def route_query(query: str, top_k: int = 2, consistency: float = 1.0) -> dict[str, Any]:
     """Route through Eva's supplied balancing algorithm and return its telemetry."""
-    _ROUTER.top_k = top_k
     cv = ConsistencyVector(consistency, consistency, consistency)
-    selected = _ROUTER.route({"query": query}, cv)
-    names = [agent.name for agent in selected]
-    profiles = {agent.name: agent for agent in _AGENTS}
+    # Protect mutable top_k and rolling balancing state across concurrent API requests.
+    with _ROUTER_LOCK:
+        _ROUTER.top_k = top_k
+        selected = _ROUTER.route({"query": query}, cv)
+        names = [agent.name for agent in selected]
+        profiles = {agent.name: agent for agent in _AGENTS}
+        metrics = {
+            "load": {key: round(value, 4) for key, value in _ROUTER.load.items()},
+            "ds_bias": {key: round(value, 4) for key, value in _ROUTER.ds_bias.bias.items()},
+            "global_aux": round(_ROUTER.last_aux, 6),
+            "consistency": round(cv.score, 3),
+            "total_steps": _ROUTER.total_steps,
+        }
     return {
         "selected_specialists": names,
         "specialist_context": [
@@ -59,11 +70,5 @@ def route_query(query: str, top_k: int = 2, consistency: float = 1.0) -> dict[st
             for name in names
         ],
         "router": "eva-past-maximum-v1",
-        "routing_metrics": {
-            "load": {key: round(value, 4) for key, value in _ROUTER.load.items()},
-            "ds_bias": {key: round(value, 4) for key, value in _ROUTER.ds_bias.bias.items()},
-            "global_aux": round(_ROUTER.last_aux, 6),
-            "consistency": round(cv.score, 3),
-            "total_steps": _ROUTER.total_steps,
-        },
+        "routing_metrics": metrics,
     }
