@@ -70,8 +70,37 @@ def self_test() -> int:
         root = Path(temp)
         (root / "valid.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
         assert inspect_candidate(root) == []
+
         (root / "invalid.py").write_text("def broken(:\n", encoding="utf-8")
         assert any("invalid.py" in item for item in inspect_candidate(root))
+
+        ignored = root / "node_modules"
+        ignored.mkdir()
+        (ignored / "ignored.py").write_text("def also_broken(:\n", encoding="utf-8")
+        assert not any("ignored.py" in item for item in inspect_candidate(root))
+
+        oversized = root / "oversized.py"
+        oversized.write_bytes(b"#" * (MAX_FILE_BYTES + 1))
+        assert any("oversized.py" in item for item in inspect_candidate(root))
+
+        try:
+            (root / "linked.py").symlink_to(root / "valid.py")
+        except (NotImplementedError, OSError):
+            pass
+        else:
+            assert any("linked.py" in item for item in inspect_candidate(root))
+
+        many = root / "many"
+        many.mkdir()
+        for index in range(MAX_FILES + 1):
+            (many / f"{index}.py").touch()
+        try:
+            python_files(many)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("file-count limit was not enforced")
+
     print("preflight self-test: PASS")
     return 0
 
