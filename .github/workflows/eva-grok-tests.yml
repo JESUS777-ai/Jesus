@@ -5,8 +5,6 @@ on:
     paths:
       - "services/eva-grok/**"
       - ".github/workflows/eva-grok-tests.yml"
-      - ".github/workflows/eva-tool-preflight.yml"
-      - "services/eva-grok/scripts/isolated_preflight.py"
   push:
     branches: [main]
     paths:
@@ -34,10 +32,6 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt pytest
-      - name: Run isolated preflight self-test
-        run: python scripts/isolated_preflight.py --self-test
-      - name: Preflight candidate Python syntax without execution
-        run: python scripts/isolated_preflight.py .
       - name: Run offline router tests
         env:
           PYTHONPATH: .
