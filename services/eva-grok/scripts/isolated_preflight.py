@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import os
 import sys
 from pathlib import Path
 
@@ -18,12 +19,20 @@ IGNORED_DIRS = {".git", ".venv", "venv", "__pycache__", "node_modules", "dist", 
 
 
 def python_files(root: Path) -> list[Path]:
-    files = [
-        path for path in root.rglob("*.py")
-        if not any(part in IGNORED_DIRS for part in path.relative_to(root).parts)
-    ]
-    if len(files) > MAX_FILES:
-        raise ValueError(f"candidate contains more than {MAX_FILES} Python files")
+    files: list[Path] = []
+    for current, dirs, names in os.walk(root, followlinks=False):
+        current_path = Path(current)
+        dirs[:] = [
+            name for name in dirs
+            if name not in IGNORED_DIRS
+            and not (current_path / name).is_symlink()
+        ]
+        for name in names:
+            if not name.endswith(".py"):
+                continue
+            files.append(current_path / name)
+            if len(files) > MAX_FILES:
+                raise ValueError(f"candidate contains more than {MAX_FILES} Python files")
     return sorted(files)
 
 
