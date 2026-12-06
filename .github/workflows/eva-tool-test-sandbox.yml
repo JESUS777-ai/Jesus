@@ -59,7 +59,7 @@ jobs:
             --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
             --mount "type=bind,src=$PWD/trusted-runner/services/eva-grok/scripts/isolated_test_runner.py,dst=/runner.py,readonly" \
             --mount "type=bind,src=$PWD/candidate,dst=/candidate,readonly" \
-            "$IMAGE" python -I -S /runner.py /candidate 2>&1 | head -c 65536
+            "$IMAGE" python -I -B -S /runner.py /candidate 2>&1 | head -c 65536
           status=${PIPESTATUS[0]}
           set -e
           if [ "$status" -ne 0 ]; then
