@@ -60,3 +60,23 @@ def test_required_field_must_exist(tmp_path, monkeypatch):
             proposal_id, "prepare_x_draft", "Draft", "x_publish", {},
             ["missing"], "Preview only", ["No network"],
         )
+
+
+def test_owner_approval_and_revocation_are_audited(tmp_path, monkeypatch):
+    proposal_id = _approved_proposal(tmp_path, monkeypatch)
+    monkeypatch.setattr(tool_workshop, "SPECS_PATH", tmp_path / "specs.json")
+    spec = tool_workshop.create_tool_spec(
+        proposal_id, "prepare_x_draft", "Prepare a draft", "x_publish",
+        {"text": {"type": "string", "description": "Draft text"}}, ["text"],
+        "Preview-only draft handler; no network calls.", ["Draft saved", "No post sent"],
+    )
+    approved = tool_workshop.decide_tool_spec(spec["id"], "approved", "Reviewed")
+    assert approved["status"] == "approved"
+    assert [event["event_type"] for event in approved["audit_events"]] == [
+        "spec_created", "owner_approved",
+    ]
+    revoked = tool_workshop.decide_tool_spec(spec["id"], "revoked", "Access withdrawn")
+    assert revoked["status"] == "revoked"
+    assert revoked["audit_events"][-1]["actor"] == "owner"
+    with pytest.raises(ValueError, match="cannot change"):
+        tool_workshop.decide_tool_spec(spec["id"], "approved")
