@@ -1,7 +1,7 @@
 name: Ephemeral tool test sandbox
 
-# Manual-only. This job deliberately executes candidate tests, but only inside
-# a disposable, credential-free, network-disabled container on a fresh runner.
+# Manual-only. Candidate tests execute only inside a disposable, credential-free,
+# network-disabled container on a fresh GitHub-hosted runner.
 on:
   workflow_dispatch:
     inputs:
@@ -21,7 +21,7 @@ concurrency:
 jobs:
   sandbox-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - name: Checkout trusted runner from main
         uses: actions/checkout@v4
@@ -37,20 +37,27 @@ jobs:
           path: candidate
           persist-credentials: false
 
-      - name: Execute candidate unittest suite in disposable sandbox
+      # This build uses only the trusted main checkout. It installs the
+      # application's declared dependencies, but never copies or runs candidate code.
+      - name: Build trusted Eva-Grok test image
+        run: |
+          docker build --pull \
+            --file trusted-runner/services/eva-grok/sandbox/Dockerfile \
+            --tag eva-grok-test-sandbox:trusted \
+            trusted-runner
+
+      - name: Execute candidate pytest suite in disposable sandbox
         shell: bash
         run: |
           set -euo pipefail
-          IMAGE='python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016'
-          docker pull "$IMAGE"
           set +e
-          timeout 150s docker run --rm \
+          timeout 180s docker run --rm \
             --network none \
             --read-only \
             --cap-drop ALL \
             --security-opt no-new-privileges \
             --pids-limit 64 \
-            --memory 512m \
+            --memory 768m \
             --cpus 1 \
             --user 65532:65532 \
             --ulimit nofile=256:256 \
@@ -59,7 +66,7 @@ jobs:
             --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m \
             --mount "type=bind,src=$PWD/trusted-runner/services/eva-grok/scripts/isolated_test_runner.py,dst=/runner.py,readonly" \
             --mount "type=bind,src=$PWD/candidate,dst=/candidate,readonly" \
-            "$IMAGE" python -I -B -S /runner.py /candidate 2>&1 | head -c 65536
+            eva-grok-test-sandbox:trusted python -I -B /runner.py /candidate/services/eva-grok 2>&1 | head -c 65536
           status=${PIPESTATUS[0]}
           set -e
           if [ "$status" -ne 0 ]; then
