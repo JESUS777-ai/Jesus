@@ -18,6 +18,7 @@ from .eva_router import route_query
 from .grok_client import generate_with_grok
 from .messages import record_eva_message, router as messages_router
 from .capability_store import list_capability_proposals, decide_capability_proposal
+from .tool_workshop import list_tool_specs, decide_tool_spec
 from .mcp_server import mcp_asgi_app, mcp_server
 
 limiter = Limiter(key_func=get_remote_address, default_limits=["60/minute"])
@@ -81,6 +82,24 @@ def decide_capability(proposal_id: str, request: CapabilityDecisionRequest) -> d
     """Owner-authenticated decision endpoint; approval records consent but never runs code."""
     try:
         return decide_capability_proposal(proposal_id, request.decision, request.note)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/v1/tools/specifications", dependencies=[Depends(require_service_token)])
+def get_tool_specifications(status_filter: str | None = None, limit: int = 50) -> dict:
+    """Owner-authenticated review queue for declarative tool specifications."""
+    try:
+        return list_tool_specs(status_filter, limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/v1/tools/specifications/{spec_id}/decision", dependencies=[Depends(require_service_token)])
+def decide_tool_specification(spec_id: str, request: CapabilityDecisionRequest) -> dict:
+    """Owner-authenticated review decision; approval does not install or execute a tool."""
+    try:
+        return decide_tool_spec(spec_id, request.decision, request.note)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
