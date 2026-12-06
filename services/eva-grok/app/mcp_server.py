@@ -11,6 +11,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from .messages import _load_eva_generated_messages
 from .capability_store import propose_capability as _propose_capability, list_capability_proposals as _list_capability_proposals
 from .task_store import create_task as _create_task, list_tasks as _list_tasks, update_task as _update_task
+from .tool_workshop import create_tool_spec as _create_tool_spec, list_tool_specs as _list_tool_specs
 
 PUBLIC_HOST = "eva-grok-api-production.up.railway.app"
 
@@ -82,6 +83,23 @@ def propose_capability(title: str, rationale: str, proposed_behavior: str,
 def list_capability_proposals(status: str | None = None, limit: int = 50) -> dict:
     """List capability proposals and their review status."""
     return _list_capability_proposals(status, limit)
+
+
+@mcp_server.tool()
+def create_tool_spec(proposal_id: str, name: str, purpose: str, capability: str,
+                     input_fields: dict, required_fields: list[str],
+                     implementation_plan: str, test_cases: list[str]) -> dict:
+    """Create a declarative, reviewable tool specification; never generates or executes code."""
+    return _create_tool_spec(
+        proposal_id, name, purpose, capability, input_fields,
+        required_fields, implementation_plan, test_cases,
+    )
+
+
+@mcp_server.tool()
+def list_tool_specs(limit: int = 50) -> dict:
+    """List declarative tool specifications; all remain inert drafts."""
+    return _list_tool_specs(limit)
 
 
 _ALLOWED_BINARY = {
