@@ -41,3 +41,18 @@ pip install -r requirements.txt
 pytest -q
 uvicorn app.main:app --reload --port 8000
 ```
+
+
+## Capability proposals and owner review
+
+Eva can use the MCP tools `propose_capability` and `list_capability_proposals` to describe a capability she wants, why it is needed, the intended behavior, requested permission category, and a test plan. The proposal store persists at `/var/lib/eva/capability-proposals.json` by default; override with `EVA_CAPABILITY_PROPOSALS_PATH`.
+
+Supported permission categories are `local_tasks`, `message_feed_read`, `x_publish`, and `repository_changes`. This is a request vocabulary, not a grant. Eva cannot approve her own proposals. The owner reviews proposals through the authenticated API:
+
+- `GET /v1/capabilities/proposals`
+- `POST /v1/capabilities/proposals/{proposal_id}/decision` with JSON such as `{"decision":"approved","note":"Reviewed scope"}`
+- Decisions: `approved`, `rejected`, or `revoked` (revocation is available after approval).
+
+These endpoints require `Authorization: Bearer <EVA_SERVICE_TOKEN>`. Approval records the owner's decision only: it does not execute generated code, expose secrets, install a connector, publish to X, or deploy changes. Each approved capability still needs a separately implemented, tested, least-privilege handler before it can become operational. Eva's MCP interface can propose and inspect; it cannot decide.
+
+This is the first step toward greater agency: Eva can identify missing capabilities and prepare structured implementation proposals, while execution remains constrained by explicit permissions, tests, audit records, and owner-controlled credentials.
