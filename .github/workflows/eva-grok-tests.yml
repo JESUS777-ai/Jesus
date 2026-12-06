@@ -1,0 +1,32 @@
+name: Eva-Grok tests
+
+on:
+  pull_request:
+    paths:
+      - "services/eva-grok/**"
+      - ".github/workflows/eva-grok-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "services/eva-grok/**"
+      - ".github/workflows/eva-grok-tests.yml"
+
+jobs:
+  router-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/eva-grok
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/eva-grok/requirements.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+      - name: Run offline router tests
+        run: pytest -q
