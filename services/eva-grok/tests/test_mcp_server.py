@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from app import messages as messages_module
 from app import task_store
 from app.mcp_server import (
-    create_task, get_approved_message, list_approved_messages,
+    create_task, get_eva_generated_message, list_eva_generated_messages,
     list_tasks, run_calculation, update_task,
 )
 
@@ -23,7 +23,7 @@ def test_mcp_list_returns_existing_eva_generated_records(tmp_path, monkeypatch):
     path = tmp_path / "messages.json"
     path.write_text(json.dumps([_record("eva-1"), _record("external-1", "external")]), encoding="utf-8")
     monkeypatch.setattr(messages_module, "MESSAGES_PATH", path)
-    result = list_approved_messages()
+    result = list_eva_generated_messages()
     assert [item["id"] for item in result["messages"]] == ["eva-1"]
     assert result["next_cursor"] is None
 
@@ -32,7 +32,7 @@ def test_mcp_list_supports_pagination(tmp_path, monkeypatch):
     path = tmp_path / "messages.json"
     path.write_text(json.dumps([_record("one"), _record("two"), _record("three")]), encoding="utf-8")
     monkeypatch.setattr(messages_module, "MESSAGES_PATH", path)
-    result = list_approved_messages(limit=2)
+    result = list_eva_generated_messages(limit=2)
     assert [item["id"] for item in result["messages"]] == ["one", "two"]
     assert result["next_cursor"] == 2
 
@@ -41,9 +41,9 @@ def test_mcp_get_returns_only_exact_eva_generated_id(tmp_path, monkeypatch):
     path = tmp_path / "messages.json"
     path.write_text(json.dumps([_record("eva-1"), _record("external-1", "external")]), encoding="utf-8")
     monkeypatch.setattr(messages_module, "MESSAGES_PATH", path)
-    assert get_approved_message("eva-1")["id"] == "eva-1"
+    assert get_eva_generated_message("eva-1")["id"] == "eva-1"
     try:
-        get_approved_message("external-1")
+        get_eva_generated_message("external-1")
     except ValueError as exc:
         assert str(exc) == "Eva-generated message not found"
     else:
