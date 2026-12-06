@@ -8,7 +8,7 @@ A separately deployable Python service that routes requests through Eva's specia
 
 Connect a compatible client to `https://eva-grok-api-production.up.railway.app/mcp/`.
 
-- `list_approved_messages(limit, cursor)` and `get_approved_message(message_id)`: read existing message records marked `generated_by: "eva"`.
+- `list_eva_generated_messages(limit, cursor)` and `get_eva_generated_message(message_id)`: read existing message records marked `generated_by: "eva"`.
 - `create_task(title, description, priority)`: create a local task.
 - `list_tasks(status, limit)`: list local tasks.
 - `update_task(task_id, status)`: update a local task status.
