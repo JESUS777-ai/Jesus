@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import io
 import os
 import sys
 import unittest
@@ -20,8 +19,8 @@ MAX_TEST_FILE_BYTES = 1_000_000
 
 def validate_tests(root: Path) -> Path:
     tests = root / "tests"
-    if not root.is_dir() or not tests.is_dir():
-        raise ValueError("candidate must contain a tests/ directory")
+    if not root.is_dir() or tests.is_symlink() or not tests.is_dir():
+        raise ValueError("candidate must contain a real, non-symlink tests/ directory")
 
     count = 0
     for current, dirs, names in os.walk(tests, followlinks=False):
