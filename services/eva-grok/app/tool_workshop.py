@@ -57,8 +57,11 @@ class ToolSpecification(BaseModel):
     @field_validator("input_fields")
     @classmethod
     def fields_are_safe(cls, value: dict[str, ToolInputField]) -> dict[str, ToolInputField]:
+        forbidden = {"code", "source", "script", "command", "shell", "exec", "executable"}
         if any(not re.fullmatch(r"[a-z][a-z0-9_]{0,48}", key) for key in value):
             raise ValueError("input field names must be lowercase identifiers")
+        if forbidden.intersection(value):
+            raise ValueError("executable content and command fields are not accepted")
         return value
 
     @field_validator("required_fields")
