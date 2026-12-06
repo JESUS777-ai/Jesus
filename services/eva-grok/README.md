@@ -14,6 +14,7 @@ Connect a compatible client to `https://eva-grok-api-production.up.railway.app/m
 - `update_task(task_id, status)`: update a local task status.
 - `run_calculation(expression)`: evaluate bounded arithmetic only.
 - `propose_capability(...)` and `list_capability_proposals(status, limit)`: prepare and inspect capability proposals; neither tool can approve or activate them.
+- `create_tool_spec(...)` and `list_tool_specs(limit)`: create and inspect declarative tool specifications linked to a capability proposal. Specifications remain inert drafts; they contain no executable code and cannot be installed or run.
 
 The task and capability proposal stores write to a persistent Railway volume mounted at `/var/lib/eva`; `EVA_TASKS_PATH` defaults to `/var/lib/eva/tasks.json`. Use one replica because task writes and router state are process-local. The arithmetic tool rejects names, imports, function calls, and arbitrary code.
 
@@ -56,4 +57,4 @@ Supported permission categories are `local_tasks`, `message_feed_read`, `x_publi
 
 These endpoints require `Authorization: Bearer <EVA_SERVICE_TOKEN>`. Approval records the owner's decision only: it does not execute generated code, expose secrets, install a connector, publish to X, or deploy changes. Each approved capability still needs a separately implemented, tested, least-privilege handler before it can become operational. Eva's MCP interface can propose and inspect; it cannot decide.
 
-This is the first step toward greater agency: Eva can identify missing capabilities and prepare structured implementation proposals, while execution remains constrained by explicit permissions, tests, audit records, and owner-controlled credentials.
+This is the first step toward greater agency: Eva can identify missing capabilities, prepare structured proposals, and create declarative tool specifications with typed inputs, implementation plans, and test cases. Specifications are review artifacts only: this service does not generate or execute code, run sandbox jobs, install tools, or deploy changes. A later isolated build/test runner and separate owner-controlled promotion workflow are required before any spec becomes operational.
