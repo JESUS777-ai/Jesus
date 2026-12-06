@@ -42,7 +42,7 @@ def test_grok_request_includes_operational_mcp_tools(monkeypatch):
         "server_description": (
             "Eva TRUE System tools: local task creation and management, "
             "safe arithmetic, retrieval of Eva-generated messages, and capability "
-            "proposals for owner review. Proposals cannot activate tools. "
+            "proposals and declarative tool specifications for owner review. Neither can execute code or activate tools. "
             "No external account, publishing, messaging, or deployment actions."
         ),
         "allowed_tools": grok_client.EVA_MCP_TOOLS,
