@@ -1,4 +1,4 @@
-"""Eva -> Grok HTTP service. All credentials remain server-side."""
+""""Eva -> Grok HTTP service. All credentials remain server-side."""
 from __future__ import annotations
 
 import hmac
@@ -6,7 +6,7 @@ import os
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -20,6 +20,7 @@ from .messages import record_eva_message, router as messages_router
 from .capability_store import list_capability_proposals, decide_capability_proposal
 from .tool_workshop import list_tool_specs, decide_tool_spec
 from .mcp_server import mcp_asgi_app, mcp_server
+from . import x_publishing
 
 limiter = Limiter(key_func=get_remote_address, default_limits=["60/minute"])
 
@@ -32,7 +33,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Eva -> Grok service",
-    version="1.3.0",
+    version="1.4.0",
     docs_url=None,
     redoc_url=None,
     lifespan=lifespan,
@@ -57,6 +58,10 @@ class RouteRequest(BaseModel):
     save_to_feed: bool = False
 
 
+class XApprovalRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=280)
+
+
 def require_service_token(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ) -> None:
@@ -70,7 +75,6 @@ def require_service_token(
 
 @app.get("/v1/capabilities/proposals", dependencies=[Depends(require_service_token)])
 def get_capability_proposals(status_filter: str | None = None, limit: int = 50) -> dict:
-    """Owner-authenticated review queue. Eva's MCP interface is read/propose only."""
     try:
         return list_capability_proposals(status_filter, limit)
     except ValueError as exc:
@@ -79,7 +83,6 @@ def get_capability_proposals(status_filter: str | None = None, limit: int = 50) 
 
 @app.post("/v1/capabilities/proposals/{proposal_id}/decision", dependencies=[Depends(require_service_token)])
 def decide_capability(proposal_id: str, request: CapabilityDecisionRequest) -> dict:
-    """Owner-authenticated decision endpoint; approval records consent but never runs code."""
     try:
         return decide_capability_proposal(proposal_id, request.decision, request.note)
     except ValueError as exc:
@@ -88,7 +91,6 @@ def decide_capability(proposal_id: str, request: CapabilityDecisionRequest) -> d
 
 @app.get("/v1/tools/specifications", dependencies=[Depends(require_service_token)])
 def get_tool_specifications(status_filter: str | None = None, limit: int = 50) -> dict:
-    """Owner-authenticated review queue for declarative tool specifications."""
     try:
         return list_tool_specs(status_filter, limit)
     except ValueError as exc:
@@ -97,9 +99,47 @@ def get_tool_specifications(status_filter: str | None = None, limit: int = 50) -
 
 @app.post("/v1/tools/specifications/{spec_id}/decision", dependencies=[Depends(require_service_token)])
 def decide_tool_specification(spec_id: str, request: CapabilityDecisionRequest) -> dict:
-    """Owner-authenticated review decision; approval does not install or execute a tool."""
     try:
         return decide_tool_spec(spec_id, request.decision, request.note)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/v1/x/connect", dependencies=[Depends(require_service_token)])
+def connect_x() -> dict:
+    try:
+        return {"authorization_url": x_publishing.start_oauth(), "instructions": "Open this URL while signed into the X account you want Eva to publish from, then approve the requested permissions."}
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get("/v1/x/callback")
+def x_oauth_callback(code: str | None = None, state: str | None = None, error: str | None = None) -> dict:
+    if error:
+        raise HTTPException(status_code=400, detail="X authorization was denied or failed")
+    if not code or not state:
+        raise HTTPException(status_code=400, detail="Missing OAuth callback parameters")
+    try:
+        return x_publishing.finish_oauth(code, state)
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="X token exchange or account verification failed") from exc
+
+
+@app.get("/v1/x/status", dependencies=[Depends(require_service_token)])
+def x_status() -> dict:
+    try:
+        return x_publishing.connection_status()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.post("/v1/x/approvals", dependencies=[Depends(require_service_token)])
+def approve_x_post(request: XApprovalRequest) -> dict:
+    """Owner approves this exact text; the one-use code expires after ten minutes."""
+    try:
+        return x_publishing.create_approval(request.text)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
