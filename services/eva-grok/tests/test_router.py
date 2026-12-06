@@ -42,3 +42,8 @@ def test_bias_target_accounts_for_top_k():
             assert router.ds_bias.bias[name] == -0.01
         else:
             assert router.ds_bias.bias[name] == 0.01
+
+
+def test_router_returns_consistency_metric():
+    result = route_query("Explain quantum error correction", consistency=0.9)
+    assert result["routing_metrics"]["consistency"] == 0.9
