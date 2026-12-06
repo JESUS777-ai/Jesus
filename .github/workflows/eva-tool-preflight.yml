@@ -14,6 +14,11 @@ on:
 permissions:
   contents: read
 
+# Keep preflight runs serialized so they cannot contend for runner resources.
+concurrency:
+  group: eva-tool-preflight
+  cancel-in-progress: false
+
 jobs:
   preflight:
     runs-on: ubuntu-latest
