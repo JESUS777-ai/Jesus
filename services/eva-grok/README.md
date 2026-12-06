@@ -14,7 +14,7 @@ Connect a compatible client to `https://eva-grok-api-production.up.railway.app/m
 - `update_task(task_id, status)`: update a local task status.
 - `run_calculation(expression)`: evaluate bounded arithmetic only.
 - `propose_capability(...)` and `list_capability_proposals(status, limit)`: prepare and inspect capability proposals; neither tool can approve or activate them.
-- `create_tool_spec(...)` and `list_tool_specs(limit)`: create and inspect declarative tool specifications linked to a capability proposal. Specifications remain inert drafts; they contain no executable code and cannot be installed or run.
+- `create_tool_spec(...)` and `list_tool_specs(limit)`: create and inspect declarative tool specifications linked to a capability proposal. Specifications contain no executable code.
 
 The task and capability proposal stores write to a persistent Railway volume mounted at `/var/lib/eva`; `EVA_TASKS_PATH` defaults to `/var/lib/eva/tasks.json`. Use one replica because task writes and router state are process-local. The arithmetic tool rejects names, imports, function calls, and arbitrary code.
 
@@ -55,6 +55,6 @@ Supported permission categories are `local_tasks`, `message_feed_read`, `x_publi
 - `POST /v1/capabilities/proposals/{proposal_id}/decision` with JSON such as `{"decision":"approved","note":"Reviewed scope"}`
 - Decisions: `approved`, `rejected`, or `revoked` (revocation is available after approval).
 
-These endpoints require `Authorization: Bearer <EVA_SERVICE_TOKEN>`. Approval records the owner's decision only: it does not execute generated code, expose secrets, install a connector, publish to X, or deploy changes. Each approved capability still needs a separately implemented, tested, least-privilege handler before it can become operational. Eva's MCP interface can propose and inspect; it cannot decide.
+These endpoints require `Authorization: Bearer <EVA_SERVICE_TOKEN>`. Approval records the owner's decision only: it does not execute generated code, expose secrets, install a connector, publish to X, or deploy changes. Each approved capability still needs a separately implemented, tested, least-privilege handler before it can become operational. Eva's MCP interface can propose and inspect; it cannot decide. The owner can review specifications through `GET /v1/tools/specifications` and `POST /v1/tools/specifications/{spec_id}/decision` using the same owner bearer token. Decisions are audited as `approved`, `rejected`, or `revoked`. Approval records review only; it does not install or execute a tool.
 
 This is the first step toward greater agency: Eva can identify missing capabilities, prepare structured proposals, and create declarative tool specifications with typed inputs, implementation plans, and test cases. Specifications are review artifacts only: this service does not generate or execute code, run sandbox jobs, install tools, or deploy changes. A later isolated build/test runner and separate owner-controlled promotion workflow are required before any spec becomes operational.
