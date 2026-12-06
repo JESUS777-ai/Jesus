@@ -10,12 +10,16 @@ hosted, authenticated integration endpoint.
 
 ## Current routing boundary
 
-The included `eva_router.py` is a transparent keyword-based adapter with
-specialist profiles for QEC, coding, research, and writing. It is a safe,
-runnable baseline, not a claim that the earlier full Eva runtime has been
-ported into this repository. Replace `route_query()` with the real Eva
-router when its source and interface are available; the Grok client and HTTP
-contract can remain unchanged.
+The supplied `eva_router_past_maximum.py` implementation is now included and
+wired through `eva_router.py`. It retains the global-batch auxiliary history,
+DeepSeek-style sign-based bias updates, specialist scoring, and consistency
+re-anchoring. The HTTP request accepts `consistency` (0.0–1.0, default 1.0)
+and returns load/bias/auxiliary telemetry under `eva.routing_metrics`.
+
+The router is stateful and keeps balancing statistics in process memory.
+Multiple workers or replicas will maintain independent histories and biases;
+start with one worker unless shared state is deliberately implemented. The
+router's small random score jitter is retained from the supplied source.
 
 ## Run locally
 
@@ -44,7 +48,7 @@ Authenticated route:
 curl -X POST http://localhost:8000/v1/route \
   -H "Authorization: Bearer $EVA_SERVICE_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"query":"Explain the Union-Find decoder for surface codes","top_k":2}'
+  -d '{"query":"Explain the Union-Find decoder for surface codes","top_k":2,"consistency":0.92}'
 ```
 
 The service requires both `EVA_SERVICE_TOKEN` and `XAI_API_KEY` in the
