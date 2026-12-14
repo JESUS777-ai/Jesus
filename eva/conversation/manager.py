@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from ..audit.log import AuditLog
 from ..audit.state import VersionedState
 from ..conversation.boundary import RUNTIME_BOUNDARY
+from ..dynamics.model import DynamicsStore
+from ..embodiment import embodied_frame
 from ..identity.loader import Identity
 from ..memory.place import extract_stated_place, resolve_explicit_place
 from ..memory.store import LOCAL_USER, MemoryStore
@@ -34,6 +36,7 @@ class ConversationManager:
         audit: AuditLog,
         state: VersionedState,
         tools: ToolHooks,
+        dynamics: DynamicsStore,
     ) -> None:
         self.provider = provider
         self.identity = identity
@@ -41,6 +44,7 @@ class ConversationManager:
         self.audit = audit
         self.state = state
         self.tools = tools
+        self.dynamics = dynamics
 
     def instructions(self) -> str:
         return RUNTIME_BOUNDARY + "\n\n" + self.identity.text
@@ -80,9 +84,31 @@ class ConversationManager:
                 self.memory.set_session_place(session_id, current_place, current_kind, source)
         now = self.memory.now()
         clock_line = self.memory.elapsed_context(user_id, now=now)
+        previous_conversation = self.memory.previous_interaction_at(user_id, now=now)
         last_here = None
         if current_place:
             last_here = self.memory.last_time_at_place(user_id, current_place, now=now)
+        prior_records = self.memory.records_for_user(user_id)
+        dynamics_view = self.dynamics.advance()
+        self.audit.append(
+            "dynamics_step",
+            {
+                "mode": dynamics_view.mode,
+                "step_index": dynamics_view.step_index,
+                "psi_abs": dynamics_view.psi_abs,
+            },
+        )
+        self_model = embodied_frame(
+            now=now,
+            zone=self.memory.timezone_name,
+            place=current_place,
+            place_kind=current_kind,
+            records=prior_records,
+            last_here=last_here,
+            previous_conversation=previous_conversation,
+            psi_abs=dynamics_view.psi_abs,
+            omega=dynamics_view.omega,
+        )
         where = perspective_line(
             now,
             self.memory.timezone_name,
@@ -121,6 +147,10 @@ class ConversationManager:
             + where
             + "\n"
             + clock_line
+            + "\n"
+            + dynamics_view.context
+            + "\n"
+            + self_model
         )
         memory_block = self._other_memories(
             user_id,

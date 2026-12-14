@@ -330,6 +330,14 @@ class MemoryStore:
             return ranked[:limit]
         return ranked
 
+    def records_for_user(self, user_id: str) -> list[dict]:
+        return self._records_for_user(user_id)
+
+    def previous_interaction_at(self, user_id: str, *, now: datetime | None = None) -> datetime | None:
+        moment = now or self.now()
+        previous, _future = self._interaction_bounds(user_id, moment)
+        return previous
+
     def elapsed_context(self, user_id: str, *, now: datetime | None = None) -> str:
         moment = now or self.now()
         previous, future = self._interaction_bounds(user_id, moment)
