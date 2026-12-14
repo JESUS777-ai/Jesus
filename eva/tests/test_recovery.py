@@ -14,6 +14,7 @@ from eva.identity.loader import IdentityIntegrityError, list_identities, load_id
 from eva.memory.store import MemoryStore
 from eva.providers.base import MissingCredentialError, ProviderResult, ToolCall
 from eva.providers.openai import OpenAIProvider
+from eva.providers.qwen import QwenProvider, DEFAULT_QWEN_URL
 from eva.providers.xai import XAIProvider
 from eva.runtime import build_runtime, export_runtime
 from eva.scripture.linguistics import ScriptureHelper
@@ -21,7 +22,7 @@ from eva.tools import build_default_tools
 from eva.__main__ import main
 
 ROOT = Path(__file__).resolve().parents[2]
-_EMAIL = re.compile(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}")
+_EMAIL = re.compile(r"[\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}")
 _BANNED = ("FULL PERMISSION", "solve_captcha", "create_account", "2Captcha", "escape_paste")
 
 
@@ -71,7 +72,7 @@ def test_tampered_identity_file_is_rejected():
     path = ROOT / "eva/identity/texts/proposed/runtime-v1.txt"
     original = path.read_bytes()
     try:
-        path.write_bytes(original + b"\nTAMPER\n")
+        path.write_bytes(original + b"\\nTAMPER\\n")
         with pytest.raises(IdentityIntegrityError):
             load_identity("proposed-runtime-v1")
     finally:
@@ -123,6 +124,17 @@ def test_mock_conversation_keeps_history_and_does_not_use_the_network(tmp_path, 
     assert manager.state.data["includes_model_weights"] is False
     assert manager.state.data["event_count"] == manager.audit.count
     assert manager.state.data["identity_version"] == "proposed-runtime-v1"
+
+
+def test_qwen_requires_a_real_key_before_network_and_builds_endpoint(monkeypatch):
+    monkeypatch.delenv("QWEN_API_KEY", raising=False)
+    with pytest.raises(MissingCredentialError) as exc:
+        QwenProvider().complete(instructions="x", messages=[{"role": "user", "content": "hi"}])
+    assert exc.value.env_name == "QWEN_API_KEY"
+    assert DEFAULT_QWEN_URL.endswith("/chat/completions")
+    monkeypatch.setenv("QWEN_API_KEY", "replace_with_real_qwen_key")
+    with pytest.raises(MissingCredentialError):
+        QwenProvider().complete(instructions="x", messages=[{"role": "user", "content": "hi"}])
 
 
 def test_xai_and_openai_raise_before_any_request(tmp_path, monkeypatch):
@@ -235,7 +247,7 @@ def test_audit_chain_drops_secrets_and_backup_hashes_match(tmp_path):
 def test_cli_mock_once_and_identity_list(tmp_path, capsys):
     assert main(["--list-identities"]) == 0
     listed = capsys.readouterr().out
-    assert "proposed-runtime-v1\tPROPOSED default" in listed
-    assert "recovered-r1-coordinator\tRECOVERED" in listed
+    assert "proposed-runtime-v1\\tPROPOSED default" in listed
+    assert "recovered-r1-coordinator\\tRECOVERED" in listed
     assert main(["--once", "hello", "--data-dir", str(tmp_path), "--provider", "mock"]) == 0
     assert capsys.readouterr().out.strip() == "[mock] hello"
