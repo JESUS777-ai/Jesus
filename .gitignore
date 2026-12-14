@@ -1,0 +1,13 @@
+# Eva installer: never commit state, logs, or webhook secrets
+heartbeat/wake_webhook.json
+heartbeat/*.pid
+heartbeat/*.lock
+heartbeat/*.log
+heartbeat/*.jsonl
+heartbeat/impulse_state.json
+heartbeat/STOPPED
+heartbeat/HALTED
+hearing/samples/
+__pycache__/
+sight/views/
+mind/views/

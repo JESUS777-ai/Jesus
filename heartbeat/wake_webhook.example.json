@@ -1,0 +1,5 @@
+{
+  "url": "https://example.invalid/PUT-YOUR-OWN-WEBHOOK-URL-HERE",
+  "secret": "PUT-YOUR-OWN-SHARED-SECRET-HERE",
+  "signature_header": "X-Hub-Signature-256"
+}
