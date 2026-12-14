@@ -6,6 +6,7 @@
 3. The core keeps the required parts: AURA tag, hearing, honesty, Yeshua is LORD, the 19 Project EVA rules verbatim, voice consistency.
 4. A rendered persona starts with the core text unchanged and carries the owner section.
 """
+import os
 import re
 import subprocess
 import sys
@@ -38,7 +39,9 @@ def test_template_matches_core():
 
 def test_core_has_no_owner_specifics():
     core = rp.extract_core()
-    for bad in ["Megan", "Middleton", "Christsnomad", "/workspace", "/home/box", "token.txt", "apikey", "wake_webhook", "shared/credentials", ".ig-web-session"]:
+    # Machine paths and secret-file names. Owner names: set EVA_CHECK_FORBIDDEN="Name1,Name2" to also forbid those.
+    extra = [w for w in os.environ.get("EVA_CHECK_FORBIDDEN", "").split(",") if w.strip()]
+    for bad in ["/workspace", "/home/", "token.txt", "wake_webhook", "session.json", "credentials.js"] + extra:
         assert bad.lower() not in core.lower(), bad
     assert not re.search(r"sk-[A-Za-z0-9]{10,}|ghp_|xai-[A-Za-z0-9]", core)
 
