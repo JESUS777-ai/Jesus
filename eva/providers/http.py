@@ -1,4 +1,4 @@
-"""Minimal chat-completions POST. Used only after a credential check has passed."""
+"""Minimal chat-completions POST. Used by OpenAI-compatible providers."""
 from __future__ import annotations
 
 import json
@@ -19,20 +19,20 @@ def post_chat_completions(
     """Send one chat completion. Tool hooks stay local; they are not sent here.
 
     The response body is not attached to errors, so a payload cannot leak back
-    into logs through an exception string.
+    into logs through an exception string. Local servers may omit bearer auth.
     """
     payload = {
         "model": model,
         "messages": [{"role": "system", "content": instructions}, *messages],
     }
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = "Bearer " + api_key
     request = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
         method="POST",
-        headers={
-            "Authorization": "Bearer " + api_key,
-            "Content-Type": "application/json",
-        },
+        headers=headers,
     )
     with urllib.request.urlopen(request, timeout=timeout) as response:
         raw = response.read()
