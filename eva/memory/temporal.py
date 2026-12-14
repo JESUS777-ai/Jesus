@@ -34,7 +34,14 @@ relevance
     Otherwise the fraction of query words that also appear in the content.
 
 score
-    relevance * time_weight
+    relevance * time_weight * spatial_weight
+
+spatial_weight
+    1 when no current place has been stated.
+    Otherwise 1, plus place_boost (default 0.5) when the memory's place label
+    matches the current place (case-insensitive, extra space collapsed), plus
+    place_kind_boost (default 0.2) when both kinds are set and equal.
+    See eva/memory/place.py. No location is sensed.
 
 Prompt texture uses a different clock: age since created_at, not since recall.
 A line stays whole when it is younger than 7 days or its salience is at least
@@ -63,6 +70,8 @@ import math
 import re
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
+
+from .place import spatial_weight as place_spatial_weight
 
 DEFAULT_HALF_LIFE_DAYS = 30.0
 DEFAULT_SALIENCE_PROTECTION = 0.9
@@ -160,6 +169,12 @@ def score_memory(
     half_life_days: float = DEFAULT_HALF_LIFE_DAYS,
     protection: float = DEFAULT_SALIENCE_PROTECTION,
     spacing_bonus: float = DEFAULT_SPACING_BONUS,
+    memory_place: str | None = None,
+    memory_place_kind: str | None = None,
+    current_place: str | None = None,
+    current_place_kind: str | None = None,
+    place_boost: float = 0.5,
+    place_kind_boost: float = 0.2,
 ) -> dict:
     """Return the retrieval score and the intermediate values above."""
     if half_life_days <= 0:
@@ -177,12 +192,21 @@ def score_memory(
     effective_half_life_days = (half_life_days / (1.0 - product)) * spacing
     time_weight = 0.5 ** (age_days / effective_half_life_days)
     relevance = token_relevance(content, query)
+    weight = place_spatial_weight(
+        memory_place=memory_place,
+        memory_place_kind=memory_place_kind,
+        current_place=current_place,
+        current_place_kind=current_place_kind,
+        place_boost=place_boost,
+        place_kind_boost=place_kind_boost,
+    )
     return {
         "age_days": age_days,
         "effective_half_life_days": effective_half_life_days,
         "time_weight": time_weight,
         "relevance": relevance,
-        "score": relevance * time_weight,
+        "spatial_weight": weight,
+        "score": relevance * time_weight * weight,
         "salience": bounded,
         "recall_count": int(recall_count),
     }
@@ -205,6 +229,58 @@ def texture_text(
     if len(content) <= shorten_to:
         return content
     return content[:shorten_to].rstrip() + "…"
+
+
+def describe_memory_age(seconds: float) -> str:
+    """Like describe_elapsed, except 14 days or more is floored into weeks."""
+    if seconds >= 14 * 86400:
+        weeks = int(seconds // 86400) // 7
+        unit = "week" if weeks == 1 else "weeks"
+        return f"{weeks} {unit} ago"
+    return describe_elapsed(seconds)
+
+
+def render_memory_line(
+    content: str,
+    *,
+    created_at: datetime,
+    now: datetime,
+    place: str | None,
+    salience: float,
+) -> str:
+    """Quote a stored line. A place prefix is added only when one was stored."""
+    shown = texture_text(content, created_at=created_at, now=now, salience=salience)
+    if not place or not str(place).strip():
+        return shown
+    age_seconds = max(0.0, (as_utc(now) - as_utc(created_at)).total_seconds())
+    return f"{describe_memory_age(age_seconds)}, at {place}: {shown}"
+
+
+def perspective_line(
+    now: datetime,
+    zone: str,
+    *,
+    place: str | None,
+    source: str | None,
+    last_here: datetime | None,
+) -> str:
+    """Factual now/place line. Unknown place is said, not filled in."""
+    current = format_local(now, zone)
+    if not place or not str(place).strip():
+        where = "place: not stated"
+        here = "Last time here: none stored."
+    else:
+        if source == "explicit":
+            how = "set explicitly"
+        else:
+            how = "stated by the user"
+        where = f"place: {place} ({how})"
+        if last_here is None:
+            here = "Last time here: none stored."
+        else:
+            delta = (as_utc(now) - as_utc(last_here)).total_seconds()
+            here = f"Last time here: {describe_elapsed(delta)}."
+    return f"Now: {current}, {where}. {here}"
 
 
 def describe_elapsed(seconds: float) -> str:

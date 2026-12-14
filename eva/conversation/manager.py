@@ -7,8 +7,9 @@ from ..audit.log import AuditLog
 from ..audit.state import VersionedState
 from ..conversation.boundary import RUNTIME_BOUNDARY
 from ..identity.loader import Identity
+from ..memory.place import extract_stated_place, resolve_explicit_place
 from ..memory.store import LOCAL_USER, MemoryStore
-from ..memory.temporal import parse_timestamp, texture_text
+from ..memory.temporal import parse_timestamp, perspective_line, render_memory_line
 from ..providers.base import MissingCredentialError
 from ..tools.hooks import ToolHooks
 
@@ -52,13 +53,43 @@ class ConversationManager:
             user_id=user_id,
         )
 
-    def turn(self, session_id: str, user_text: str) -> TurnResult:
+    def turn(
+        self,
+        session_id: str,
+        user_text: str,
+        *,
+        place: str | None = None,
+        place_kind: str | None = None,
+    ) -> TurnResult:
         if not isinstance(user_text, str) or not user_text.strip():
             raise ValueError("message is empty")
         session = self.memory.get_session(session_id)
         user_id = session.get("user_id") or LOCAL_USER
+        current_place = session.get("current_place")
+        current_kind = session.get("current_place_kind")
+        source = session.get("current_place_source")
+        if place is not None:
+            current_place, current_kind = resolve_explicit_place(place, place_kind)
+            source = "explicit"
+            self.memory.set_session_place(session_id, current_place, current_kind, source)
+        else:
+            stated = extract_stated_place(user_text)
+            if stated is not None:
+                current_place, current_kind = stated
+                source = "stated"
+                self.memory.set_session_place(session_id, current_place, current_kind, source)
         now = self.memory.now()
         clock_line = self.memory.elapsed_context(user_id, now=now)
+        last_here = None
+        if current_place:
+            last_here = self.memory.last_time_at_place(user_id, current_place, now=now)
+        where = perspective_line(
+            now,
+            self.memory.timezone_name,
+            place=current_place,
+            source=source,
+            last_here=last_here,
+        )
         history = self.memory.list_messages(session_id)
         self.memory.add_record(
             session_id=session_id,
@@ -67,25 +98,37 @@ class ConversationManager:
             content=user_text,
             source="user",
             identity_version=self.identity.id,
+            place=current_place,
+            place_kind=current_kind,
         )
         messages = []
         for item in history:
             messages.append({
                 "role": item["role"],
-                "content": texture_text(
+                "content": render_memory_line(
                     item["content"],
                     created_at=parse_timestamp(item["created_at"]),
                     now=now,
+                    place=item.get("place"),
                     salience=float(item["salience"]),
                 ),
             })
         messages.append({"role": "user", "content": user_text})
         instructions = (
             self.instructions()
-            + "\n\nClock (factual, from this process clock, not inferred):\n"
+            + "\n\nClock (factual, from this process clock, not inferred; "
+            + "place is only what was stated or passed in):\n"
+            + where
+            + "\n"
             + clock_line
         )
-        memory_block = self._other_memories(user_id, session_id, now)
+        memory_block = self._other_memories(
+            user_id,
+            session_id,
+            now,
+            current_place=current_place,
+            current_place_kind=current_kind,
+        )
         if memory_block:
             instructions += "\n\n" + memory_block
         common = {
@@ -129,6 +172,8 @@ class ConversationManager:
             content=reply,
             source=self.provider.name,
             identity_version=self.identity.id,
+            place=current_place,
+            place_kind=current_kind,
         )
         self.audit.append("turn", {**common, "model": result.model, "ok": True})
         self._advance()
@@ -140,7 +185,15 @@ class ConversationManager:
             provider=self.provider.name,
         )
 
-    def _other_memories(self, user_id: str, session_id: str, now) -> str:
+    def _other_memories(
+        self,
+        user_id: str,
+        session_id: str,
+        now,
+        *,
+        current_place: str | None,
+        current_place_kind: str | None,
+    ) -> str:
         """Rank records from other sessions and mark the ones placed in the prompt.
 
         The live transcript stays in chronological order and is not a recall.
@@ -148,20 +201,26 @@ class ConversationManager:
         """
         ranked = [
             item
-            for item in self.memory.rank(user_id=user_id, now=now)
+            for item in self.memory.rank(
+                user_id=user_id,
+                now=now,
+                current_place=current_place,
+                current_place_kind=current_place_kind,
+            )
             if item.get("session_id") != session_id
         ][:5]
         if not ranked:
             return ""
         lines = [
             "Memory context (time-weighted retrieval of other stored records; "
-            "older low-salience lines are shortened):"
+            "older low-salience lines are shortened; a place is shown only if it was stored):"
         ]
         for item in ranked:
-            shown = texture_text(
+            shown = render_memory_line(
                 item["content"],
                 created_at=parse_timestamp(item["created_at"]),
                 now=now,
+                place=item.get("place"),
                 salience=float(item["salience"]),
             )
             self.memory.mark_recalled(item["id"], now=now)
