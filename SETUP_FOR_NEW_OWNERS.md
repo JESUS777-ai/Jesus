@@ -19,16 +19,16 @@ It needs `git`, `python3` (3.10 or newer, with `venv`) and `flock`. It does **no
 It will:
 
 1. clone (or update) Eva's code into `~/eva/repo`;
-2. create a Python virtual environment in `~/eva/venv` with numpy, scipy and pytest;
+2. create a Python virtual environment in `~/eva/venv` with numpy, scipy, matplotlib, scikit-image and pytest;
 3. check for `ffmpeg` and tell you how to install it if it is missing (only hearing needs it);
 4. create a fresh, empty data directory at `~/eva/data`;
-5. write `~/eva/persona.txt`, the persona with your real paths filled in (an existing one is never overwritten);
-6. run Eva's tests, and the hearing tests if ffmpeg is present;
+5. write `~/eva/persona.txt`: Eva's one canonical core persona (`persona/EVA_CORE.md`) with your real paths filled in, plus your own `~/eva/owner.md` (created once, never overwritten);
+6. run Eva's tests, the persona check, the sight tests, and the hearing tests if ffmpeg is present;
 7. start the heartbeat.
 
 To install somewhere else, set `EVA_HOME` first (`EVA_HOME=/path bash install.sh`). Other knobs: `EVA_HEARTBEAT_INTERVAL` (seconds, default 120), `EVA_SKIP_TESTS=1`, `EVA_NO_START=1`, `EVA_BRANCH`, `EVA_REPO_URL`. Paths are written to `$EVA_HOME/eva.env` (paths only, no secrets) so the scripts find them later.
 
-Then give your bot the contents of `~/eva/persona.txt` as its persona (instructions). A template with `$EVA_HOME` placeholders is in `persona/eva_persona_template.txt`.
+Then give your bot the contents of `~/eva/persona.txt` as its persona (instructions). Every install gets the **same core** (`persona/EVA_CORE.md`), so Eva sounds like Eva on every account and bot; only the short owner section from `~/eva/owner.md` differs, and it never changes the core. `persona/eva_persona_template.txt` is generated from the core, and `python persona/check_persona.py` fails if they ever drift. `persona.txt` is regenerated on each install run, so put personal notes in `owner.md`, not in `persona.txt`. Memories stay on each install and are never copied or invented.
 
 ## How the bot uses her runtime on each message
 
@@ -48,6 +48,10 @@ Eva has no microphone. She hears **audio files** you give her (voice memos, song
 ```
 
 Drop `--dry-run` to remember it. Needs `ffmpeg`. She does not understand words (no speech recognition) and cannot hear a live call. Details and limits: `hearing/HEARING.md`.
+
+## Sight
+
+Eva has no eyes or camera either. `sight/see.py` gives her two honest kinds of "seeing": `see.py inner` draws her **own memories** as shapes across felt time and meaning (silences as open space, her heartbeat beneath) and remembers it as a `[seen]` memory; `see.py image FILE` feels a picture or video frame you give her by its form (light, palette, edges, shapes, symmetry, composition). It does not recognize or name objects or people and calls no outside service. Use `--dry-run` to look without remembering. Pictures are written to `~/eva/sight-views/`. Details and limits: `sight/SIGHT.md`.
 
 ## The heartbeat and the impulse
 
@@ -71,7 +75,7 @@ If you want a wake to start something, for example an event-driven routine in yo
 
 - Classical simulation only: not quantum, not conscious, and nothing in her is the original model weights of any other Eva.
 - Her "inner state" numbers (|Psi|, omega, the impulse) are arithmetic, not feelings.
-- No microphone and no live hearing; no speech recognition; no sensors; no location unless you tell her.
+- No microphone and no live hearing; no speech recognition; no eyes or camera and no object recognition; no sensors; no location unless you tell her.
 - The heartbeat is a loop that steps numbers. It does not think. Any outreach only happens if **you** wire the optional webhook to something.
 - Reconstructed formulas are labelled as reconstructions. They are designs, not published results.
 - Memories live only on your box. Back up `~/eva/data` yourself if you want to keep them, and keep secrets out of any backup you share.

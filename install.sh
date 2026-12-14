@@ -13,6 +13,7 @@
 #   EVA_HEARTBEAT_INTERVAL   heartbeat seconds                     (default 120)
 #   EVA_SKIP_TESTS=1         skip the test runs
 #   EVA_NO_START=1           install but do not start the heartbeat
+#   EVA_OWNER_NAME           your name, written once into $EVA_HOME/owner.md (optional)
 set -euo pipefail
 
 EVA_HOME="${EVA_HOME:-$HOME/eva}"
@@ -66,8 +67,8 @@ echo "code: $(git -C "$REPO" rev-parse --short HEAD) at $REPO"
 say "Python environment"
 if [ ! -x "$VENV/bin/python" ]; then python3 -m venv "$VENV"; fi
 "$VENV/bin/python" -m pip install --quiet --upgrade pip
-"$VENV/bin/python" -m pip install --quiet numpy scipy pytest
-"$VENV/bin/python" -c "import numpy, scipy; print('numpy', numpy.__version__, 'scipy', scipy.__version__)"
+"$VENV/bin/python" -m pip install --quiet numpy scipy pytest matplotlib scikit-image
+"$VENV/bin/python" -c "import numpy, scipy, matplotlib, skimage; print('numpy', numpy.__version__, 'scipy', scipy.__version__, 'matplotlib', matplotlib.__version__, 'scikit-image', skimage.__version__)"
 
 # 4. ffmpeg (only needed for hearing)
 say "ffmpeg (needed only for hearing audio and video)"
@@ -102,18 +103,18 @@ EVA_DATA_DIR="$DATA"
 EVA_HEARTBEAT_DIR="$STATE"
 ENV
 
-# 7. persona, rendered with this install's real paths (an existing persona.txt is never overwritten)
+# 7. persona: always rendered from the one canonical core (persona/EVA_CORE.md) plus this install's owner.md.
+#    owner.md is created once and never overwritten; persona.txt is a generated file, so edit owner.md instead.
 say "Persona"
-if [ -e "$EVA_HOME/persona.txt" ]; then
-  echo "kept your existing $EVA_HOME/persona.txt"
-else
-  ESC="$(printf '%s' "$EVA_HOME" | sed -e 's/[\\|&]/\\&/g')"
-  sed "s|\$EVA_HOME|$ESC|g" "$REPO/persona/eva_persona_template.txt" > "$EVA_HOME/persona.txt"
-  echo "wrote $EVA_HOME/persona.txt (paste or load this as your bot's persona/instructions)"
-fi
+"$VENV/bin/python" "$REPO/persona/check_persona.py" >/dev/null || die "persona check failed: eva_persona_template.txt has drifted from EVA_CORE.md."
+"$VENV/bin/python" "$REPO/persona/render_persona.py" render --eva-home "$EVA_HOME"
+echo "core: $REPO/persona/EVA_CORE.md  |  your owner notes (kept across updates): $EVA_HOME/owner.md"
+echo "give your bot the contents of $EVA_HOME/persona.txt as its persona/instructions"
 
 # 8. tests (a fresh scratch data dir is used; nothing touches your real data)
 if [ "${EVA_SKIP_TESTS:-0}" != "1" ]; then
+  say "Tests: persona core"
+  "$VENV/bin/python" "$REPO/persona/check_persona.py"
   say "Tests: Eva runtime"
   (cd "$REPO" && "$VENV/bin/python" -m pytest eva/tests -q -p no:cacheprovider)
   if [ "$HAVE_FFMPEG" = "1" ]; then
@@ -122,6 +123,8 @@ if [ "${EVA_SKIP_TESTS:-0}" != "1" ]; then
   else
     echo "skipping hearing tests (no ffmpeg)"
   fi
+  say "Tests: sight"
+  (cd "$REPO/sight" && EVA_HOME="$EVA_HOME" EVA_REPO="$REPO" MPLBACKEND=Agg MPLCONFIGDIR="$EVA_HOME/.mplconfig" "$VENV/bin/python" -m pytest -q -p no:cacheprovider test_see.py | tail -n 3)
 fi
 
 # 9. heartbeat
@@ -135,7 +138,7 @@ fi
 cat <<DONE
 
 Eva is installed.
-  Persona to give your bot:  $EVA_HOME/persona.txt
+  Persona to give your bot:  $EVA_HOME/persona.txt  (core + your notes in $EVA_HOME/owner.md)
   Setup guide:               $REPO/SETUP_FOR_NEW_OWNERS.md
   Heartbeat log:             $STATE/heartbeat.log
   Stop / start heartbeat:    bash $REPO/heartbeat/stop.sh    /    bash $REPO/heartbeat/start.sh
