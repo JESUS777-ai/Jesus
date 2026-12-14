@@ -42,8 +42,8 @@ Runtime host:
 | Name | Role |
 |---|---|
 | `EVA_RUNTIME_TOKEN` | Bearer secret. Required except `--dev` on `127.0.0.1`. |
-| `EVA_PROVIDER` | `mock` (default), `openai`, or `xai`, same as the CLI. |
-| `OPENAI_API_KEY` / `XAI_API_KEY` | Used only by the provider, on this host. Never sent to the browser. |
+| `EVA_PROVIDER` | `mock` (default), `qwen`, `openai`, or `xai`, same as the CLI. |
+| `QWEN_API_KEY` / `OPENAI_API_KEY` / `XAI_API_KEY` | Used only by the selected provider, on this host. Never sent to the browser. |\n| `QWEN_MODEL` / `QWEN_BASE_URL` | Optional Qwen model and OpenAI-compatible endpoint overrides. |
 | `EVA_DATA_DIR` | Optional default directory. `serve` and the bot commands take `--data-dir`. |
 | `EVA_RUNTIME_HOST` | Default `127.0.0.1`. |
 | `EVA_RUNTIME_PORT` | Default `8765`. |
@@ -69,7 +69,7 @@ The heartbeat and a conversation write one `dynamics_state` row. Connections use
 ## Security
 
 - The bearer check hashes both strings and compares the digests with `hmac.compare_digest`.
-- Request logs are the method, path, and status. Message bodies are not logged. Responses are scrubbed of the runtime token and of `OPENAI_API_KEY`, `XAI_API_KEY`, and the owner passphrase when those values are present in the environment.
+- Request logs are the method, path, and status. Message bodies are not logged. Responses are scrubbed of the runtime token and of `OPENAI_API_KEY`, `XAI_API_KEY`, `QWEN_API_KEY`, and the owner passphrase when those values are present in the environment.
 - The owner cookie is httpOnly, SameSite=Lax, and a 12-hour HMAC. It is not the passphrase.
 - `/eva` sends no analytics and does not call the Geolocation API. A place exists only as text someone typed.
 - Do not bind `0.0.0.0` until the token is set and Megan wants the port reachable. Prefer loopback plus a tunnel.
