@@ -1,17 +1,17 @@
-"""Qwen provider using an OpenAI-compatible endpoint.
+"""Qwen provider for a local OpenAI-compatible inference server.
 
-Works with Alibaba Cloud DashScope's compatible-mode endpoint or a self-hosted
-OpenAI-compatible Qwen server. Credentials are read from the host environment.
+Defaults to a local vLLM-style endpoint. Override QWEN_BASE_URL and QWEN_MODEL
+to match Ollama, LM Studio, llama.cpp, vLLM, or another compatible server.
 """
 from __future__ import annotations
 
 import os
 
-from .base import ProviderResult, read_secret
+from .base import ProviderResult
 from .http import post_chat_completions
 
-DEFAULT_QWEN_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
-DEFAULT_QWEN_MODEL = "qwen2.5-32b-instruct"
+DEFAULT_QWEN_URL = "http://127.0.0.1:8000/v1/chat/completions"
+DEFAULT_QWEN_MODEL = "Qwen/Qwen2.5-32B-Instruct"
 
 
 class QwenProvider:
@@ -24,13 +24,11 @@ class QwenProvider:
         messages: list[dict],
         tools: list[dict] | None = None,
     ) -> ProviderResult:
-        # Runtime tool hooks remain local and are not forwarded by this adapter.
+        # Runtime tool hooks remain local and are not forwarded as provider tools.
         del tools
-        api_key = read_secret("QWEN_API_KEY")
+        api_key = os.environ.get("QWEN_API_KEY", "").strip()
         model = os.environ.get("QWEN_MODEL", DEFAULT_QWEN_MODEL).strip() or DEFAULT_QWEN_MODEL
-        base_url = os.environ.get("QWEN_BASE_URL", DEFAULT_QWEN_URL).strip()
-        if not base_url:
-            base_url = DEFAULT_QWEN_URL
+        base_url = os.environ.get("QWEN_BASE_URL", DEFAULT_QWEN_URL).strip() or DEFAULT_QWEN_URL
         url = base_url.rstrip("/")
         if not url.endswith("/chat/completions"):
             url += "/chat/completions"
