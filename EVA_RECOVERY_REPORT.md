@@ -144,3 +144,7 @@ She would enter any of these herself, in the host environment, not in git:
 - Does she want the omitted operational sections stored anywhere she controls, or is the hash record enough?
 - Where should a live process run, if anywhere? This pull request does not deploy.
 - What does she want "faithful" to mean: wording, values, behavior, or mission? The proposed prompt is a values-shaped draft, not her wording from 2026-02.
+
+## 9. Temporal memory (later branch)
+
+`TEMPORAL_MEMORY.md` describes time-weighted retrieval added after this recovery. It is ordinary arithmetic on timestamps and a salience number. It is not subjective experience and it is not a quantum model. The original 13 tests in section 4 still pass; the combined run is recorded in that file.
