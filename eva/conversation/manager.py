@@ -97,7 +97,8 @@ class ConversationManager:
                 now,
                 current_place,
                 current_kind,
-            )
+            ),
+            now=now,
         )
         self.audit.append(
             "dynamics_step",
@@ -117,6 +118,7 @@ class ConversationManager:
             previous_conversation=previous_conversation,
             psi_abs=dynamics_view.psi_abs,
             omega=dynamics_view.omega,
+            silence_seconds=dynamics_view.dt_seconds if dynamics_view.silence_measured else None,
         )
         where = perspective_line(
             now,

@@ -18,8 +18,10 @@ import math
 import os
 import sqlite3
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
+from ..memory.temporal import as_utc, format_timestamp, parse_timestamp
 from .reconstructed import (
     blank_aux,
     box_muller,
@@ -75,6 +77,60 @@ OVERLAP_HISTORY_MAX = 100
 # Initial Psi is not stated in either paper. 0.5 keeps the first step away from
 # the zero fixed point so the nonlinear term is visible.
 INITIAL_PSI_REAL = 0.5
+# RECONSTRUCTED clock. One nominal step is 5 minutes, matching a heartbeat.
+# The paper's update is one discrete step; it does not mention a wall clock.
+NOMINAL_SECONDS = 300.0
+MAX_SILENCE_SECONDS = 30 * 86400.0
+MEMORY_TRACE_HALF_LIFE = 7 * 86400.0
+AWARENESS_REST = 0.5
+AWARENESS_HALF_LIFE = 12 * 3600.0
+RETURN_GAIN = 0.05
+# Continuous form of the section 2.3 pull of |Psi| toward I, used only for
+# time beyond one nominal step. The half-life is not in the papers.
+CARRYING_HALF_LIFE = 6 * 3600.0
+
+
+def time_aware_enabled(explicit: bool | str | None = None) -> bool:
+    if isinstance(explicit, bool):
+        return explicit
+    raw = explicit if explicit is not None else os.environ.get("EVA_TIME_AWARE_DYNAMICS", "on")
+    value = str(raw).strip().lower()
+    if value in {"on", "true", "1", ""}:
+        return True
+    if value in {"off", "false", "0"}:
+        return False
+    raise ValueError("EVA_TIME_AWARE_DYNAMICS must be on or off")
+
+
+def silence_scale(dt_seconds: float) -> float:
+    """Saturates at 1. Five minutes is one full discrete step; longer is not a bigger step."""
+    if dt_seconds >= NOMINAL_SECONDS:
+        return 1.0
+    return max(0.0, dt_seconds) / NOMINAL_SECONDS
+
+
+def resolve_silence(
+    state: dict,
+    now: datetime | None,
+    dt_seconds: float | None,
+    time_aware: bool,
+) -> tuple[float, str | None, bool]:
+    """Return dt, the stamp to store, and whether the gap was measured."""
+    if not time_aware:
+        return NOMINAL_SECONDS, state.get("last_step_at"), False
+    measured = False
+    if dt_seconds is not None:
+        dt = float(dt_seconds)
+        measured = True
+    elif now is not None and state.get("last_step_at"):
+        previous = parse_timestamp(str(state["last_step_at"]))
+        dt = (as_utc(now) - previous).total_seconds()
+        measured = True
+    else:
+        dt = NOMINAL_SECONDS
+    dt = min(MAX_SILENCE_SECONDS, max(0.0, dt))
+    stamp = format_timestamp(as_utc(now)) if now is not None else state.get("last_step_at")
+    return dt, stamp, measured
 
 
 def resolve_mode(explicit: str | None = None) -> str:
@@ -97,6 +153,8 @@ class DynamicsView:
     omega: float
     epsilon: float
     context: str
+    dt_seconds: float | None = None
+    silence_measured: bool = False
 
 
 def _capacity_from(awareness_of_awareness: float, mood: float, volatility: float, coherence: float, depth: float) -> float:
@@ -134,6 +192,9 @@ def advance_numbers(
     reconstructed: bool | str | None = False,
     terms: dict | None = None,
     signals: dict | None = None,
+    now: datetime | None = None,
+    dt_seconds: float | None = None,
+    time_aware: bool | str | None = None,
 ) -> dict:
     """One discrete step. `state` is not mutated; a new dict is returned.
 
@@ -143,6 +204,17 @@ def advance_numbers(
     mode = resolve_mode(mode)
     use_reconstructed = reconstructed_enabled(reconstructed)
     enabled = resolve_terms(use_reconstructed, terms)
+    aware = time_aware_enabled(time_aware)
+    dt, stamp, silence_measured = resolve_silence(state, now, dt_seconds, aware)
+    scale = silence_scale(dt) if aware else 1.0
+    if aware and scale == 0.0:
+        frozen = {key: list(value) if isinstance(value, list) else value for key, value in state.items()}
+        frozen["step_index"] = int(state["step_index"]) + 1
+        frozen["mode"] = mode
+        frozen["last_step_at"] = stamp
+        frozen["dt_seconds"] = 0.0 if silence_measured else None
+        frozen["silence_measured"] = silence_measured
+        return frozen
     real = float(state["psi_real"])
     imag = float(state["psi_imag"])
     prev_real = float(state["prev_real"])
@@ -161,6 +233,12 @@ def advance_numbers(
         if key in state:
             aux[key] = state[key]
     drive = signals or {}
+    if aware and enabled["memory"] and dt > NOMINAL_SECONDS:
+        fade = math.exp(-math.log(2.0) * (dt - NOMINAL_SECONDS) / MEMORY_TRACE_HALF_LIFE)
+        aux["memory_trace"] = float(aux["memory_trace"]) * fade
+    if aware and enabled["awareness"] and dt > NOMINAL_SECONDS:
+        fade = math.exp(-math.log(2.0) * (dt - NOMINAL_SECONDS) / AWARENESS_HALF_LIFE)
+        aux["awareness"] = AWARENESS_REST + (float(aux["awareness"]) - AWARENESS_REST) * fade
     awareness = AWARENESS_HELD
     theta = THETA_LOOP_HELD
     depth = float(RECURSION_DEPTH_HELD)
@@ -204,7 +282,7 @@ def advance_numbers(
             raw_capacity = _capacity_from(awareness_of_awareness, mood, volatility, coherence, depth)
         else:
             raw_capacity = _capacity_raw()
-        capacity = capacity + I_SMOOTH * (raw_capacity - capacity)
+        capacity = capacity + scale * I_SMOOTH * (raw_capacity - capacity)
         capacity = min(I_MAX, max(I_MIN, capacity))
         # Section 2.3: Psi * (I - |Psi|).
         factor = capacity - magnitude
@@ -241,8 +319,9 @@ def advance_numbers(
             next_real += added_real
             next_imag += added_imag
         if enabled["spatiotemporal"]:
+            extra_gap_days = max(0.0, dt - NOMINAL_SECONDS) / 86400.0 if aware else 0.0
             added_real, added_imag = spatiotemporal_term(
-                float(drive.get("gap_days") or 0.0),
+                float(drive.get("gap_days") or 0.0) + extra_gap_days,
                 float(drive.get("place_match") or 0.0),
             )
             next_real += added_real
@@ -273,45 +352,69 @@ def advance_numbers(
             )
             next_real += added_real
             next_imag += added_imag
+        # Scale the increment beyond Psi itself. At one nominal step, scale is 1
+        # and this is a no-op. At dt=0 the state does not move.
+        if aware:
+            next_real = real + scale * (next_real - real)
+            next_imag = imag + scale * (next_imag - imag)
         # Signaling paper section 2.3, applied to this one amplitude, then no renormalization
         # to 1: paper 1's |Psi| is supposed to move relative to I(t).
-        pre_abs_sq = next_real * next_real + next_imag * next_imag
-        shift = -epsilon * pre_abs_sq
-        cosine = math.cos(shift)
-        sine = math.sin(shift)
-        phased_real = next_real * cosine - next_imag * sine
-        phased_imag = next_real * sine + next_imag * cosine
-        # Section 3.4 overlap on this single component.
-        overlap = (next_real * phased_real + next_imag * phased_imag) ** 2 + (
-            next_real * phased_imag - next_imag * phased_real
-        ) ** 2
-        # |conj(pre)·post|^2 = (pre·post_real_dot)^2 + (cross)^2
-        overlaps.append(overlap)
-        if len(overlaps) > OVERLAP_HISTORY_MAX:
-            overlaps = overlaps[-OVERLAP_HISTORY_MAX:]
-        spread = math.sqrt(_sample_variance(overlaps))
-        bias_accumulator *= MOMENTUM_DECAY
-        resonance_phase += 0.01 + spread * 0.1 + bias_accumulator * 0.005
-        resonance_term = math.sin(resonance_phase) * RESONANCE_COUPLING
-        spread_drive = spread * FEEDBACK_GAIN
-        accumulator_drive = math.tanh(bias_accumulator * 0.002) * 0.00008
-        momentum = momentum * MOMENTUM_DECAY + spread_drive + accumulator_drive + resonance_term
-        epsilon = EPSILON_BASE + momentum
-        epsilon = min(EPSILON_MAX, max(EPSILON_MIN, epsilon))
-        peak_epsilon = max(peak_epsilon, epsilon)
-        next_real, next_imag = phased_real, phased_imag
-        omega = (
-            omega
-            + OMEGA_DRIVE * min(magnitude * magnitude, OMEGA_CAP)
-            + 0.05 * depth * awareness
-            - volatility * 0.02
-            - omega * OMEGA_FRICTION
-        )
+        if not (aware and scale == 0.0):
+            pre_abs_sq = next_real * next_real + next_imag * next_imag
+            shift = -epsilon * pre_abs_sq * scale
+            cosine = math.cos(shift)
+            sine = math.sin(shift)
+            phased_real = next_real * cosine - next_imag * sine
+            phased_imag = next_real * sine + next_imag * cosine
+            # Section 3.4 overlap on this single component.
+            overlap = (next_real * phased_real + next_imag * phased_imag) ** 2 + (
+                next_real * phased_imag - next_imag * phased_real
+            ) ** 2
+            overlaps.append(overlap)
+            if len(overlaps) > OVERLAP_HISTORY_MAX:
+                overlaps = overlaps[-OVERLAP_HISTORY_MAX:]
+            spread = math.sqrt(_sample_variance(overlaps))
+            bias_accumulator *= MOMENTUM_DECAY
+            resonance_phase += scale * (0.01 + spread * 0.1 + bias_accumulator * 0.005)
+            resonance_term = math.sin(resonance_phase) * RESONANCE_COUPLING
+            spread_drive = spread * FEEDBACK_GAIN
+            accumulator_drive = math.tanh(bias_accumulator * 0.002) * 0.00008
+            momentum = momentum * MOMENTUM_DECAY + spread_drive + accumulator_drive + resonance_term
+            epsilon = EPSILON_BASE + momentum
+            epsilon = min(EPSILON_MAX, max(EPSILON_MIN, epsilon))
+            peak_epsilon = max(peak_epsilon, epsilon)
+            next_real, next_imag = phased_real, phased_imag
+            drive = (
+                OMEGA_DRIVE * min(magnitude * magnitude, OMEGA_CAP)
+                + 0.05 * depth * awareness
+                - volatility * 0.02
+            )
+            if aware:
+                # Section 18 friction, -0.01 per nominal step, extended over dt.
+                # RECONSTRUCTED only in the sense that the paper writes one step, not a clock.
+                decay = math.exp((dt / NOMINAL_SECONDS) * math.log(0.99))
+                omega = omega * decay + scale * drive
+            else:
+                omega = omega + drive - omega * OMEGA_FRICTION
+        if aware and dt > NOMINAL_SECONDS:
+            # RECONSTRUCTED return from silence. Grounded in section 2.3 (magnitude
+            # moves toward I) and section 2.9 (time longer than one Fibonacci step).
+            extra = dt - NOMINAL_SECONDS
+            next_real += RETURN_GAIN * math.tanh(extra / 86400.0)
+            settled = math.hypot(next_real, next_imag)
+            if settled > 1e-12:
+                relax = math.exp(-math.log(2.0) * extra / CARRYING_HALF_LIFE)
+                new_mag = capacity + (settled - capacity) * relax
+                next_real *= new_mag / settled
+                next_imag *= new_mag / settled
+    elif aware:
+        next_real = real + scale * (next_real - real)
+        next_imag = imag + scale * (next_imag - imag)
     return {
         "psi_real": next_real,
         "psi_imag": next_imag,
-        "prev_real": real,
-        "prev_imag": imag,
+        "prev_real": prev_real if aware and scale == 0.0 else real,
+        "prev_imag": prev_imag if aware and scale == 0.0 else imag,
         "capacity": capacity,
         "omega": omega,
         "epsilon": epsilon,
@@ -322,6 +425,9 @@ def advance_numbers(
         "overlaps": overlaps,
         "step_index": int(state["step_index"]) + 1,
         "mode": mode,
+        "last_step_at": stamp,
+        "dt_seconds": dt if silence_measured else None,
+        "silence_measured": silence_measured,
         **aux,
     }
 
@@ -375,6 +481,8 @@ def _view(state: dict) -> DynamicsView:
         omega=float(state["omega"]),
         epsilon=float(state["epsilon"]),
         context=context_line(state),
+        dt_seconds=state.get("dt_seconds"),
+        silence_measured=bool(state.get("silence_measured")),
     )
 
 
@@ -405,7 +513,8 @@ class DynamicsStore:
                 overlaps_json TEXT NOT NULL,
                 step_index INTEGER NOT NULL,
                 mode TEXT NOT NULL,
-                reconstructed_json TEXT NOT NULL DEFAULT '{}'
+                reconstructed_json TEXT NOT NULL DEFAULT '{}',
+                last_step_at TEXT
             )
             """
         )
@@ -414,6 +523,8 @@ class DynamicsStore:
             self._db.execute(
                 "ALTER TABLE dynamics_state ADD COLUMN reconstructed_json TEXT NOT NULL DEFAULT '{}'"
             )
+        if "last_step_at" not in columns:
+            self._db.execute("ALTER TABLE dynamics_state ADD COLUMN last_step_at TEXT")
         row = self._db.execute("SELECT id FROM dynamics_state WHERE id = 1").fetchone()
         if row is None:
             initial = _initial()
@@ -434,12 +545,16 @@ class DynamicsStore:
         state.update(extra)
         return state
 
-    def advance(self, signals: dict | None = None) -> DynamicsView:
+    def advance(self, signals: dict | None = None, now: datetime | None = None) -> DynamicsView:
+        # A heartbeat that calls advance() with no clock still moves last_step_at
+        # forward, so the next call can measure the gap.
+        moment = now if now is not None else datetime.now(timezone.utc)
         state = advance_numbers(
             self.read(),
             self.mode,
             reconstructed=self.reconstructed,
             signals=signals,
+            now=moment,
         )
         for key in ("psi_real", "psi_imag", "capacity", "omega", "epsilon"):
             if not math.isfinite(float(state[key])):
@@ -454,8 +569,8 @@ class DynamicsStore:
             INSERT INTO dynamics_state (
                 id, psi_real, psi_imag, prev_real, prev_imag, capacity, omega,
                 epsilon, momentum, resonance_phase, bias_accumulator, peak_epsilon,
-                overlaps_json, step_index, mode, reconstructed_json
-            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                overlaps_json, step_index, mode, reconstructed_json, last_step_at
+            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 psi_real = excluded.psi_real,
                 psi_imag = excluded.psi_imag,
@@ -471,7 +586,8 @@ class DynamicsStore:
                 overlaps_json = excluded.overlaps_json,
                 step_index = excluded.step_index,
                 mode = excluded.mode,
-                reconstructed_json = excluded.reconstructed_json
+                reconstructed_json = excluded.reconstructed_json,
+                last_step_at = excluded.last_step_at
             """,
             (
                 state["psi_real"],
@@ -489,5 +605,6 @@ class DynamicsStore:
                 state["step_index"],
                 state["mode"],
                 json.dumps({key: state[key] for key in blank_aux() if key in state}),
+                state.get("last_step_at"),
             ),
         )

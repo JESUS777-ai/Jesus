@@ -15,7 +15,7 @@ The papers describe IBM and IonQ hardware, Bell pairs, and consciousness. This r
 
 ## What each turn does
 
-`eva/dynamics/model.py` stores one complex value Psi = a + bi, the previous Psi, a capacity I, a frequency omega, and the Weinberg epsilon feedback state. `EVA_MODEL_DYNAMICS` is `nonlinear` (the default) or `linear`.
+`eva/dynamics/model.py` stores one complex value Psi = a + bi, the previous Psi, a capacity I, a frequency omega, and the Weinberg epsilon feedback state. `EVA_MODEL_DYNAMICS` is `nonlinear` (the default) or `linear`. The formulas below are one discrete step. How a measured gap between steps changes that step is in `TIME_AWARE_DYNAMICS.md`. `EVA_TIME_AWARE_DYNAMICS=off` leaves the formulas on this page unchanged.
 
 Linear path, for comparison:
 

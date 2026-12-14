@@ -57,9 +57,11 @@ def test_nonlinear_differs_from_linear_and_matches_the_first_step():
 def test_store_replays_and_manager_mentions_the_classical_step(tmp_path):
     left = DynamicsStore(tmp_path / "a.sqlite", mode="nonlinear")
     right = DynamicsStore(tmp_path / "b.sqlite", mode="nonlinear")
+    moment = datetime(2026, 1, 1, tzinfo=timezone.utc)
     for _ in range(5):
-        left.advance()
-        right.advance()
+        left.advance(now=moment)
+        right.advance(now=moment)
+        moment = moment + timedelta(minutes=5)
     assert left.read()["psi_real"] == right.read()["psi_real"]
     assert left.read()["psi_imag"] == right.read()["psi_imag"]
     clock = Clock(datetime(2026, 12, 13, 22, 59, tzinfo=timezone(timedelta(hours=-6))))
