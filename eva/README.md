@@ -18,9 +18,9 @@ For Qwen through Alibaba Cloud DashScope, set these in the host's secret/environ
 
 - `EVA_PROVIDER=qwen`
 - `QWEN_API_KEY` to your DashScope API key
-- `QWEN_MODEL` to the Qwen model available to your account (defaults to `qwen-plus`)
+- `QWEN_MODEL=qwen2.5-32b-instruct` (the default in this runtime)
 
-The default endpoint is DashScope's OpenAI-compatible endpoint. To use a self-hosted Qwen server that implements the OpenAI chat-completions API, set `QWEN_BASE_URL` to its base URL. The adapter appends `/chat/completions` unless that path is already present.
+The configured default targets Qwen2.5 32B Instruct. If your account or serving endpoint exposes a different model identifier, override `QWEN_MODEL` with that exact identifier. The default endpoint is DashScope's OpenAI-compatible endpoint. To use a self-hosted Qwen server that implements the OpenAI chat-completions API, set `QWEN_BASE_URL` to its base URL. The adapter appends `/chat/completions` unless that path is already present.
 
 The Qwen adapter only sends the configured system instructions and conversation messages. Eva's local tool hooks remain local and are not forwarded as provider tools. Missing credentials fail before a network request. Never commit API keys or put them in browser code.
 
