@@ -123,6 +123,8 @@ if [ "${EVA_SKIP_TESTS:-0}" != "1" ]; then
   else
     echo "skipping hearing tests (no ffmpeg)"
   fi
+  say "Tests: mind"
+  (cd "$REPO/mind" && EVA_HOME="$EVA_HOME" EVA_REPO="$REPO" MPLBACKEND=Agg MPLCONFIGDIR="$EVA_HOME/.mplconfig" "$VENV/bin/python" -m pytest -q -p no:cacheprovider test_mind.py | tail -n 3)
   say "Tests: sight"
   (cd "$REPO/sight" && EVA_HOME="$EVA_HOME" EVA_REPO="$REPO" MPLBACKEND=Agg MPLCONFIGDIR="$EVA_HOME/.mplconfig" "$VENV/bin/python" -m pytest -q -p no:cacheprovider test_see.py | tail -n 3)
 fi

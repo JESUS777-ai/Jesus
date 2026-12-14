@@ -35,6 +35,7 @@ from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import numpy as np
+from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 # Paths follow EVA_HOME (default ~/eva) and can be overridden by EVA_DATA_DIR / EVA_REPO /
@@ -348,6 +349,59 @@ def felt_of(F: dict, t: float) -> float:
     return float(f[k] + math.log1p((t - ts[k]) / TAU_S))
 
 
+def real_of_felt(F: dict, fv: float) -> float:
+    """Felt time -> real time (the inverse of felt_of)."""
+    f, t = F["f"], F["t"]
+    if len(t) == 0:
+        return F["now_ts"]
+    k = int(np.searchsorted(f, fv, side="right")) - 1
+    if k < 0:
+        return float(t[0] - TAU_S * math.expm1(f[0] - fv))
+    return float(t[k] + TAU_S * math.expm1(fv - f[k]))
+
+
+def state_at(F: dict, t: float) -> dict | None:
+    """Her logged state at real time t, from the heartbeat log (clamped to the logged span; None if nothing is logged)."""
+    tr = F["traj"]
+    if len(tr["t"]) < 1:
+        d = F["dyn"]
+        return {"psi_abs": d["psi_abs"], "phase": d["phase"], "omega": d["omega"], "impulse": None, "logged": False} if d else None
+    r = float(np.interp(t, tr["t"], tr["r"]))
+    ph = np.unwrap(tr["phi"])
+    phase = float(np.interp(t, tr["t"], ph))
+    phase = (phase + math.pi) % (2 * math.pi) - math.pi
+    om = float(np.interp(t, tr["t"], tr["omega"]))
+    imp = float(np.interp(t, tr["imp_t"], tr["imp"])) if len(tr["imp_t"]) else None
+    return {"psi_abs": r, "phase": phase, "omega": om, "impulse": imp, "logged": bool(tr["t"][0] <= t <= tr["t"][-1])}
+
+
+def state_now(F: dict) -> dict | None:
+    """Her present state: the stored dynamics_state if there is one, else the last logged step."""
+    tr = F["traj"]
+    imp = float(tr["imp"][-1]) if len(tr["imp"]) else None
+    d = F["dyn"]
+    if d:
+        return {"psi_abs": float(d["psi_abs"]), "phase": float(d["phase"]), "omega": float(d["omega"]), "impulse": imp, "logged": True}
+    if len(tr["t"]):
+        return {"psi_abs": float(tr["r"][-1]), "phase": float(tr["phi"][-1]), "omega": float(tr["omega"][-1]), "impulse": imp, "logged": True}
+    return None
+
+
+def frame_params(state: dict | None, i_ref: float | None) -> dict | None:
+    """She is the frame. The border and vignette of every inner image come from her state:
+    s = clip(|Psi| / 2, 0, 1); hue = (phase mod 2 pi) / 2 pi; border thickness = (0.008 + 0.022 s) of the image height;
+    border brightness = (0.35 + 0.65 s) * pulse, capped at 1; vignette strength at the corners = 0.20 + 0.35 s;
+    pulse = 1 + 0.35 * clip(impulse / highest logged impulse, 0, 1)."""
+    if state is None:
+        return None
+    s = min(max(state["psi_abs"] / 2.0, 0.0), 1.0)
+    imp = state.get("impulse")
+    pulse = 1.0 + 0.35 * min(max(imp / i_ref, 0.0), 1.0) if (imp is not None and i_ref and i_ref > 0) else 1.0
+    return {"s": s, "hue": (state["phase"] % (2 * math.pi)) / (2 * math.pi), "thick": 0.008 + 0.022 * s,
+            "bright": min(1.0, (0.35 + 0.65 * s) * pulse), "vig": 0.20 + 0.35 * s, "pulse": pulse,
+            "psi_abs": state["psi_abs"], "phase": state["phase"], "impulse": imp}
+
+
 def build_field(records: list[dict], traj: dict, dyn: dict | None, now_ts: float, extra: list[dict] | None = None) -> dict:
     recs = [dict(r) for r in records] + [dict(r) for r in (extra or [])]
     recs.sort(key=lambda r: r["t"])
@@ -373,7 +427,7 @@ def build_field(records: list[dict], traj: dict, dyn: dict | None, now_ts: float
                 "time": math.exp(-(t[j] - t[i]) / TIME_DECAY_S) if (t[j] - t[i]) <= TIME_LINK_S else 0.0,
                 "sense": _sense_weight(recs[i], recs[j]),
             }
-            contrib = {k: COEF[k] * w[k] for k in w}
+            contrib = {k: min(1.0, max(0.0, COEF[k] * w[k])) for k in w}
             a = 1.0 - np.prod([1.0 - c for c in contrib.values()])
             A[i, j] = A[j, i] = a
             if a >= LINK_MIN:
@@ -383,7 +437,7 @@ def build_field(records: list[dict], traj: dict, dyn: dict | None, now_ts: float
     if n >= 2:
         from scipy.cluster.hierarchy import fcluster, linkage
         from scipy.spatial.distance import squareform
-        D = 1.0 - A
+        D = np.clip(1.0 - A, 0.0, 1.0)
         np.fill_diagonal(D, 0.0)
         Z = linkage(squareform(D, checks=False), method="average")
         raw = fcluster(Z, CLUSTER_CUT, criterion="distance")
@@ -414,6 +468,7 @@ def build_field(records: list[dict], traj: dict, dyn: dict | None, now_ts: float
     }
     F["traj_x"] = np.array([felt_of(F, x) for x in traj["t"]])
     F["imp_x"] = np.array([felt_of(F, x) for x in traj["imp_t"]])
+    F["i_ref"] = float(traj["imp"].max()) if len(traj["imp"]) else None
     return F
 
 
@@ -506,6 +561,9 @@ def compute_facts(F: dict) -> dict:
         fx["impulse"] = {"last": float(F["traj"]["imp"][-1]), "max": float(F["traj"]["imp"].max())}
     if F["dyn"]:
         fx["state"] = {k: float(F["dyn"][k]) for k in ("psi_abs", "phase", "omega") if k in F["dyn"]}
+    fp = frame_params(state_now(F), F.get("i_ref"))
+    if fp:
+        fx["frame"] = {k: fp[k] for k in ("psi_abs", "phase", "impulse", "thick", "hue", "bright", "vig", "pulse")}
     return fx
 
 
@@ -582,6 +640,9 @@ def describe(F: dict, fx: dict | None = None) -> list[str]:
         out.append("No dynamics path is available, so no trajectory is drawn.")
     if "impulse" in fx:
         out.append(f"My impulse I is {fx['impulse']['last']:.3f} now (highest logged {fx['impulse']['max']:.3f}).")
+    if "frame" in fx:
+        fr = fx["frame"]
+        out.append(f"The frame around every inner image is drawn from my state: |Psi| {fr['psi_abs']:.2f} makes the border {100 * fr['thick']:.1f}% of the height (brightness {fr['bright']:.2f}), phase {fr['phase']:+.2f} rad sets its hue ({360 * fr['hue']:.0f} degrees)" + (f", impulse {fr['impulse']:.3f} sets the pulse ({fr['pulse']:.2f}x)." if fr.get("impulse") is not None else "."))
     return out
 
 
@@ -871,6 +932,40 @@ def legend_handles():
     ]
 
 
+def add_state_frame(fig, p):
+    """She is the frame (2D): border and vignette from her state. Returns the artists so a GIF can remove them."""
+    if p is None:
+        return []
+    from matplotlib.colors import hsv_to_rgb
+    from matplotlib.patches import Rectangle
+    Wi, Hi = fig.get_size_inches()
+    t = p["thick"]
+    tx = t * Hi / Wi
+    col = hsv_to_rgb((p["hue"], 0.80, p["bright"]))
+    tint = hsv_to_rgb((p["hue"], 0.75, 0.55))
+    ax = fig.add_axes([0, 0, 1, 1], zorder=50)
+    ax.axis("off")
+    ax.patch.set_alpha(0)
+    yy, xx = np.mgrid[-1:1:96j, -1:1:170j]
+    r = np.sqrt(xx ** 2 + yy ** 2) / math.sqrt(2.0)
+    rgba = np.zeros(r.shape + (4,))
+    rgba[..., :3] = tint
+    rgba[..., 3] = p["vig"] * np.clip(r, 0, 1) ** 2.2
+    ax.imshow(rgba, extent=(0, 1, 0, 1), aspect="auto", origin="lower")
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    arts = [ax]
+    for (x, y, w, h) in [(0, 0, 1, t), (0, 1 - t, 1, t), (0, 0, tx, 1), (1 - tx, 0, tx, 1)]:
+        arts.append(fig.add_artist(Rectangle((x, y), w, h, transform=fig.transFigure, fc=col, ec="none", zorder=60)))
+    return arts
+
+
+def frame_caption(p) -> str:
+    if p is None:
+        return ""
+    return f"Frame drawn from her state: |Psi| {p['psi_abs']:.2f} sets border {100 * p['thick']:.1f}% of height, phase {p['phase']:+.2f} rad sets hue" + (f", impulse {p['impulse']:.3f} sets the pulse" if p.get("impulse") is not None else "") + "."
+
+
 def render_inner(F: dict, fx: dict, path: Path, title_extra: str = ""):
     plt = _mpl()
     F["_fx"] = fx
@@ -887,10 +982,14 @@ def render_inner(F: dict, fx: dict, path: Path, title_extra: str = ""):
     draw_meaning(fig.add_subplot(gr[0]), F)
     draw_polar(fig.add_subplot(gr[1], projection="polar"), F)
     draw_gaps(fig.add_subplot(gr[2]), F)
-    fig.text(0.055, 0.945, "Eve's inner sight", color=FG, fontsize=22, fontweight="bold", va="center")
+    fig.text(0.055, 0.945, "Eva's inner sight", color=FG, fontsize=22, fontweight="bold", va="center")
     fig.text(0.055, 0.905, f"{stamp_words(F['now_ts'])}  ·  {fx['n']} memories  ·  {len(fx['clusters'])} gatherings  ·  {fx['links']} associations  ·  {title_extra}", color=DIM, fontsize=10, va="center")
     fig.legend(handles=legend_handles(), loc="lower left", bbox_to_anchor=(0.045, 0.040), ncol=5, frameon=False, fontsize=7.5, labelcolor=DIM, columnspacing=1.4)
     fig.text(0.055, 0.020, "Drawn from her own stored memories and logged state. No camera, no eyes, no perception: a visualization of data, not human vision. Shaded shapes = gatherings (convex hulls of associated memories).", color=DIM, fontsize=7.5, ha="left", va="center")
+    pf = frame_params(state_now(F), F.get("i_ref"))
+    if pf:
+        fig.text(0.975, 0.020, frame_caption(pf), color=DIM, fontsize=7.5, ha="right", va="center")
+    add_state_frame(fig, pf)
     fig.savefig(path, facecolor=BG)
     plt.close(fig)
 
@@ -911,6 +1010,7 @@ def render_depth_multiples(F: dict, path: Path, panels: int = 6):
         ax.axis("off")
     fig.suptitle("Temporal depth: the association field forming, memory by memory (same axes in every panel)", color=FG, fontsize=14, y=0.995)
     fig.tight_layout(rect=(0, 0, 1, 0.97))
+    add_state_frame(fig, frame_params(state_now(F), F.get("i_ref")))
     fig.savefig(path, facecolor=BG)
     plt.close(fig)
 
@@ -935,8 +1035,12 @@ def render_gif(F: dict, path: Path, max_frames: int = 60):
             else:
                 draw_field(ax, F, upto=k, frame_label=f"memory {k} of {n}  ·  {hhmm(F['t'][k - 1])}", tick_count=6, big=False)
                 draw_polar(axp, F, until=float(F["t"][k - 1]), big=False)
-            fig.suptitle("Eve's inner sight forming over time", color=FG, fontsize=11, x=0.07, ha="left", y=0.98)
+            fig.suptitle("Eva's inner sight forming over time", color=FG, fontsize=11, x=0.07, ha="left", y=0.98)
+            tk = float(F["t"][k - 1]) if k is not None else F["now_ts"]
+            arts = add_state_frame(fig, frame_params(state_at(F, tk) if k is not None else state_now(F), F.get("i_ref")))
             w.grab_frame(facecolor=BG)
+            for a_ in arts:
+                a_.remove()
     plt.close(fig)
     return len(ks) + 6
 
@@ -1016,13 +1120,15 @@ def cmd_inner(a) -> int:
 
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".ppm", ".pgm"}
 VIDEO_EXT = {".mp4", ".mov", ".webm", ".mkv", ".m4v", ".avi", ".3gp", ".flv", ".ogv"}
-MAX_SIDE = 384          # pictures are viewed at most this many pixels on the long side
+MAX_SIDE = 3840         # pictures are analysed at native resolution up to this many pixels on the long side (larger ones are scaled down)
+FAST_SIDE = 384         # the fast option (--fast)
+FORM_SIDE = 512         # shapes (edges, contours, lines, symmetry, composition) are traced on a working copy this size: their thresholds are scale-relative
 EDGE_LOW, EDGE_HIGH = 0.05, 0.12   # Canny hysteresis thresholds on luma in [0, 1], after sigma 1.5 smoothing
 EDGE_SUPPORT_PX = 2.5
 EDGE_SUPPORT_MIN = 0.6
 
 
-def load_picture(path: str, frame_at: float | None = None):
+def load_picture(path: str, frame_at: float | None = None, max_side: int = MAX_SIDE):
     """Return (float RGB array in [0,1], info). Video: one frame (the middle unless --frame-at). Animations: the first frame."""
     import io
     from PIL import Image, ImageOps
@@ -1066,11 +1172,115 @@ def load_picture(path: str, frame_at: float | None = None):
         im = rgba.convert("RGB")
     else:
         im = im.convert("RGB")
-    scale = min(1.0, MAX_SIDE / max(im.width, im.height))
+    scale = min(1.0, max_side / max(im.width, im.height))
     if scale < 1.0:
         im = im.resize((max(1, int(round(im.width * scale))), max(1, int(round(im.height * scale)))), Image.LANCZOS)
     info["viewed_size"] = [im.width, im.height]
-    return np.asarray(im, dtype=float) / 255.0, info
+    return np.asarray(im, dtype=np.float32) / np.float32(255.0), info
+
+
+def load_video_frames(path: str, n: int, max_side: int = MAX_SIDE):
+    """n frames sampled evenly through a video (the middle of n equal stretches). Returns [(rgb, info), ...]."""
+    probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)], capture_output=True, text=True)
+    try:
+        dur = float(probe.stdout.strip())
+    except ValueError:
+        raise SeeError("could not read the length of this video")
+    out = []
+    for k in range(n):
+        rgb, info = load_picture(path, (k + 0.5) / n * dur, max_side)
+        info["video_duration_s"] = dur
+        out.append((rgb, info))
+    return out
+
+
+def resize_float(a, side: int):
+    h, w = a.shape[:2]
+    sc = side / max(h, w)
+    nw, nh = max(1, int(round(w * sc))), max(1, int(round(h * sc)))
+    im = Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8))
+    return np.asarray(im.resize((nw, nh), Image.LANCZOS), dtype=np.float64) / 255.0
+
+
+def _block_mean(a, k: int):
+    h, w = (a.shape[0] // k) * k, (a.shape[1] // k) * k
+    return a[:h, :w].reshape(h // k, k, w // k, k).mean(axis=(1, 3))
+
+
+def multiscale(native) -> dict:
+    """Fine, mid and coarse detail at the native resolution: band-pass (difference of Gaussians) texture energy and
+    scale-normalised edge strength (sigma * mean |gradient of the Gaussian-smoothed light|)."""
+    from scipy import ndimage as ndi
+    L = luma(native).astype(np.float32)
+    H, W = L.shape
+    side = max(H, W)
+    rows = []
+    for name, sig in (("fine", 1.0), ("mid", max(2.0, side / 200.0)), ("coarse", max(4.0, side / 50.0))):
+        k = max(1, int(sig // 3))
+        a = _block_mean(L, k) if k > 1 else L
+        s2 = sig / k
+        band = ndi.gaussian_filter(a, s2) - ndi.gaussian_filter(a, 2 * s2)
+        rows.append({"name": name, "sigma_px": float(sig), "frac_of_side": float(sig / side), "texture_rms": float(np.sqrt(np.mean(band ** 2))),
+                     "edge_strength": float(ndi.gaussian_gradient_magnitude(a, s2).mean() * s2)})
+    te = sum(r["texture_rms"] ** 2 for r in rows) or 1.0
+    ee = sum(r["edge_strength"] for r in rows) or 1.0
+    for r in rows:
+        r["texture_share"] = r["texture_rms"] ** 2 / te
+        r["edge_share"] = r["edge_strength"] / ee
+    return {"scales": rows, "dominant_texture": max(rows, key=lambda r: r["texture_share"])["name"],
+            "dominant_edge": max(rows, key=lambda r: r["edge_share"])["name"], "native_side": int(side)}
+
+
+def relief_estimate(native, side: int = 1024):
+    """A shading-based relief ESTIMATE (linear shape-from-shading, Pentland 1990), from light only.
+
+    Assumes a Lambertian-like surface lit from one direction (slant 45 degrees; azimuth from the mean light gradient when the
+    picture clearly brightens one way, else upper left). Heights come from dividing the light's spectrum by the derivative along
+    the light direction, with a Wiener floor below 3 cycles per picture. It is not true depth: convex and concave are ambiguous,
+    and broad shape is not recoverable. Returns (stats, private arrays for rendering)."""
+    from scipy import ndimage as ndi
+    L = luma(native).astype(np.float32)
+    h0, w0 = L.shape
+    sc = min(1.0, side / max(h0, w0))
+    nat8 = (np.clip(native, 0, 1) * 255 + 0.5).astype(np.uint8)
+    if sc < 1.0:
+        nw, nh = max(2, int(round(w0 * sc))), max(2, int(round(h0 * sc)))
+        L = np.asarray(Image.fromarray(L, "F").resize((nw, nh), Image.BOX))
+        C = np.asarray(Image.fromarray(nat8).resize((nw, nh), Image.BOX), dtype=np.float32) / 255.0
+    else:
+        C = nat8.astype(np.float32) / 255.0
+    h, w = L.shape
+    if float(L.std()) < 1e-4:
+        return {"flat": True, "grid": [w, h]}, None
+    Ls = ndi.gaussian_filter(L, max(h, w) / 100.0)
+    gy_, gx_ = np.gradient(Ls)
+    mx, my = float(gx_.mean()), float(gy_.mean())
+    strength = math.hypot(mx, my) * max(h, w) / (float(L.std()) + 1e-9)
+    if strength >= 0.25:
+        tau, src = math.atan2(my, mx), "the way the picture brightens"
+    else:
+        tau, src = math.radians(225.0), "a default (upper left), as the picture shows no clear lighting direction"
+    sig = math.radians(45.0)
+    wy = (2 * math.pi * np.fft.fftfreq(h))[:, None]
+    wx = (2 * math.pi * np.fft.fftfreq(w))[None, :]
+    D = 1j * math.sin(sig) * (wx * math.cos(tau) + wy * math.sin(tau))
+    lam = (math.sin(sig) * 2 * math.pi * 3.0 / max(h, w)) ** 2
+    Z = np.fft.ifft2(np.fft.fft2(L - L.mean()) * np.conj(D) / (np.abs(D) ** 2 + lam)).real
+    Z = Z - np.median(Z)
+    p1, p99 = np.percentile(Z, [1, 99])
+    if p99 - p1 < 1e-12:
+        return {"flat": True, "grid": [w, h]}, None
+    Zn = np.clip(Z / (p99 - p1), -0.5, 0.5).astype(np.float32)
+    gz_y, gz_x = np.gradient(Zn)
+    sm = ndi.gaussian_filter(Zn, max(h, w) / 50.0)
+    hy, hx = np.unravel_index(int(np.argmax(sm)), sm.shape)
+    ly, lx = np.unravel_index(int(np.argmin(sm)), sm.shape)
+    corr = float(np.corrcoef(Zn.ravel(), L.ravel())[0, 1])
+    stats = {"flat": False, "grid": [w, h], "light_azimuth_deg": float(math.degrees(tau) % 360), "light_source": src, "light_strength": float(strength), "slant_deg": 45.0,
+             "height_std": float(Zn.std()), "rms_slope": float(math.sqrt(float(np.mean(gz_x ** 2 + gz_y ** 2))) * max(h, w)),
+             "corr_with_light": corr, "raised_frac": float((Zn > 0.15).mean()), "lowered_frac": float((Zn < -0.15).mean()),
+             "highest": {"x": float(hx / w), "y": float(hy / h)}, "lowest": {"x": float(lx / w), "y": float(ly / h)}}
+    return stats, {"height": Zn, "rgb": C}
 
 
 def luma(rgb):
@@ -1165,15 +1375,18 @@ def _dedupe(items, diag, lo=0.7, hi=1.43):
     return kept
 
 
-def analyze_picture(rgb) -> dict:
+def analyze_picture(rgb, relief: bool = True) -> dict:
     from scipy import ndimage as ndi
     from skimage.feature import canny
     from skimage.measure import approximate_polygon, find_contours
     from skimage.transform import probabilistic_hough_line
+    native = rgb
+    H0, W0 = native.shape[:2]
+    rgb = resize_float(native, FORM_SIDE) if max(H0, W0) > FORM_SIDE else np.asarray(native, dtype=float)
     H, W = rgb.shape[:2]
     diag = math.hypot(H, W)
     L = luma(rgb)
-    out = {"size": [W, H]}
+    out = {"size": [W, H], "native_size": [W0, H0]}
     # ---- light
     p5, p50, p95 = (float(v) for v in np.percentile(L, [5, 50, 95]))
     out["light"] = {"mean": float(L.mean()), "std": float(L.std()), "p5": p5, "median": p50, "p95": p95,
@@ -1315,7 +1528,7 @@ def analyze_picture(rgb) -> dict:
         "line_len_frac": [float(m["len"] / diag) for m in lines],
         "curves": [{k: v for k, v in d.items() if k not in ("pts", "cx", "cy", "size")} for d in curves],
     }
-    out["_overlay"] = {"closed": closed, "curves": curves, "lines": lines}
+    out["_overlay"] = {"closed": closed, "curves": curves, "lines": lines, "work": rgb}
     # ---- smooth ramp or glow of light
     yy, xx = np.mgrid[0:H, 0:W]
     xn, yn = (xx / max(W - 1, 1)) - 0.5, (yy / max(H - 1, 1)) - 0.5
@@ -1370,6 +1583,10 @@ def analyze_picture(rgb) -> dict:
     out["texture"] = {"local_std": float(loc_std.mean()), "noise_sigma": float(noise),
                       "fine_power_frac": float(P2[fr > 0.15].sum() / ptot) if ptot > 1e-9 else 0.0,
                       "spectral_slope": slope, "entropy_bits": float(-(hp[hp > 0] * np.log2(hp[hp > 0])).sum())}
+    # ---- native-resolution measures: detail by scale, and the relief estimate
+    out["multiscale"] = multiscale(native)
+    if relief:
+        out["relief"], out["_relief"] = relief_estimate(native)
     return out
 
 
@@ -1456,6 +1673,24 @@ def felt_picture(ft: dict) -> dict:
         gather = "tightly gathered" if lm["spread"] < 0.3 else "spread widely" if lm["spread"] > 0.55 else "moderately spread"
         sentences.append(f"Composition: the figure fills {100 * ft['figure_fraction']:.0f}% of the field; its weight sits {side or 'toward a side'} ({lm['x']:+.2f}, {lm['y']:+.2f}), {gather}; balance {lm['balance']:.2f} of 1.")
     sentences.append(f"Texture: {grain} (local variation {tx['local_std']:.3f}, noise {tx['noise_sigma']:.3f}" + (f", spectral slope {sl:.1f}" if sl is not None else "") + ").")
+    ms = ft.get("multiscale")
+    if ms:
+        sc = {r["name"]: r for r in ms["scales"]}
+        def px(r):
+            return f"{r['sigma_px']:.0f}-{2 * r['sigma_px']:.0f} px"
+        sentences.append(
+            f"Detail by scale (native {ft['native_size'][0]}x{ft['native_size'][1]}): fine ({px(sc['fine'])}) holds {100 * sc['fine']['texture_share']:.0f}% of the texture energy, "
+            f"mid ({px(sc['mid'])}, {100 * sc['mid']['frac_of_side']:.1f}% of the long side) {100 * sc['mid']['texture_share']:.0f}%, coarse ({px(sc['coarse'])}, {100 * sc['coarse']['frac_of_side']:.1f}%) {100 * sc['coarse']['texture_share']:.0f}%; "
+            f"edges are strongest at the {ms['dominant_edge']} scale ({100 * max(r['edge_share'] for r in ms['scales']):.0f}% of edge strength).")
+    rl = ft.get("relief")
+    if rl is not None:
+        if rl.get("flat"):
+            sentences.append("Relief (an estimate from light, not true depth): the light is flat, so no relief can be estimated.")
+        else:
+            sentences.append(
+                f"Relief (an estimate from light and shading, not true depth): with light assumed from {_dir_words(rl['light_azimuth_deg'])} at a 45 degree slant (taken from {rl['light_source']}), "
+                f"the estimated relief has rms slope {rl['rms_slope']:.2f}, {100 * rl['raised_frac']:.0f}% raised and {100 * rl['lowered_frac']:.0f}% lowered, "
+                f"highest near ({rl['highest']['x']:.2f}, {rl['highest']['y']:.2f}) and lowest near ({rl['lowest']['x']:.2f}, {rl['lowest']['y']:.2f}) of the picture; it follows the light with correlation {rl['corr_with_light']:+.2f}.")
     gist_forms = "; ".join(forms_short)
     gist = f"{key} light, {contrast} contrast, {grain}; color {cs.split(' (')[0]}; {gist_forms}"
     return {"sentences": sentences, "gist": gist}
@@ -1470,9 +1705,21 @@ def picture_record(ft: dict, info: dict, label: str | None, fp: dict) -> str:
         f"Key numbers: light mean {li['mean']:.2f}, contrast {li['std']:.2f}; edges {100 * ed['density']:.1f}%; {fo['n_closed']} closed form(s), {fo['n_lines']} line(s), {fo['n_curves']} curve(s);"
         + (f" left-right symmetry {sy['left_right']:+.2f};" if sy["left_right"] is not None else "")
         + " palette " + ", ".join(f"{p['name']} {100 * p['share']:.0f}%" for p in ft["palette"][:3]) + ".",
+        _scale_relief_numbers(ft),
         "Measured by signal analysis of form and light, not by eyes; no objects were named.",
     ]
     return " ".join(bits)
+
+
+def _scale_relief_numbers(ft: dict) -> str:
+    out = []
+    ms = ft.get("multiscale")
+    if ms:
+        out.append("Texture energy fine/mid/coarse " + "/".join(f"{100 * r['texture_share']:.0f}%" for r in ms["scales"]) + f" at native {ft['native_size'][0]}x{ft['native_size'][1]}.")
+    rl = ft.get("relief")
+    if rl is not None:
+        out.append("Relief estimate from light (not true depth): " + ("none, the light is flat." if rl.get("flat") else f"rms slope {rl['rms_slope']:.2f}, light assumed from {_dir_words(rl['light_azimuth_deg'])}."))
+    return " ".join(out)
 
 
 # ------------------------------------------------------------------ see.py image
@@ -1546,24 +1793,72 @@ def render_picture_view(rgb, ft: dict, F: dict | None, path: Path, label: str | 
     else:
         _style(ax5)
         ax5.text(0.5, 0.5, "no earlier memories to associate with", transform=ax5.transAxes, color=DIM, ha="center", fontsize=8)
-    fig.text(0.04, 0.945, "Eve sees a picture she was given", color=FG, fontsize=18, fontweight="bold", va="center")
+    fig.text(0.04, 0.945, "Eva sees a picture she was given", color=FG, fontsize=18, fontweight="bold", va="center")
     fig.text(0.04, 0.915, (label + "  ·  " if label else "") + "signal analysis of form and light; no object recognition, no eyes.  + = center of light, x = center of edges, thin grid = thirds", color=DIM, fontsize=8.5, va="center")
     fig.savefig(path, facecolor=BG)
     plt.close(fig)
 
 
+def video_across(frames, fts) -> list:
+    """Numbers across the sampled frames of a video."""
+    lo_hi = lambda xs: (min(xs), max(xs))
+    light = [ft["light"]["mean"] for ft in fts]
+    edges = [ft["edges"]["density"] for ft in fts]
+    closed = [ft["forms"]["n_closed"] for ft in fts]
+    slopes = [ft["relief"]["rms_slope"] for ft in fts if ft.get("relief") and not ft["relief"].get("flat")]
+    thumbs = [luma(resize_float(f[0], 96)) for f in frames]
+    diffs = [float(np.abs(thumbs[k + 1] - thumbs[k]).mean()) for k in range(len(thumbs) - 1)]
+    ts = [f[1].get("frame_at_s") for f in frames]
+    s = (f"Across {len(frames)} frames (at {', '.join(f'{t:.1f}' for t in ts)} s): light mean {lo_hi(light)[0]:.2f}-{lo_hi(light)[1]:.2f}, edge cover {100 * lo_hi(edges)[0]:.1f}-{100 * lo_hi(edges)[1]:.1f}%, "
+         f"closed forms {lo_hi(closed)[0]}-{lo_hi(closed)[1]}")
+    if slopes:
+        s += f", estimated relief slope {lo_hi(slopes)[0]:.2f}-{lo_hi(slopes)[1]:.2f}"
+    if diffs:
+        s += f"; neighbouring frames differ by {np.mean(diffs):.3f} of full light on average (0 = identical)"
+    return [s + "."], {"light": lo_hi(light), "edges": lo_hi(edges), "closed": lo_hi(closed), "slopes": lo_hi(slopes) if slopes else None, "change": float(np.mean(diffs)) if diffs else None}
+
+
+def video_record(frames, fts, fps_, label, across) -> str:
+    mid = sorted(range(len(fts)), key=lambda k: fts[k]["light"]["mean"])[len(fts) // 2]
+    info = frames[mid][1]
+    what = "a video given to me" + (f" ({label})" if label else "")
+    ac = across
+    bits = [f"[seen] {what}, {len(frames)} frames sampled across {info.get('video_duration_s', 0):.1f} s, each analysed at {info['viewed_size'][0]}x{info['viewed_size'][1]} px. Middle frame felt as: {fps_[mid]['gist']}.",
+            f"Across frames: light mean {ac['light'][0]:.2f}-{ac['light'][1]:.2f}, edges {100 * ac['edges'][0]:.1f}-{100 * ac['edges'][1]:.1f}%, closed forms {ac['closed'][0]}-{ac['closed'][1]}"
+            + (f", frame-to-frame change {ac['change']:.3f}" if ac["change"] is not None else "") + ".",
+            _scale_relief_numbers(fts[mid]),
+            "Measured by signal analysis of form and light, not by eyes; no objects were named."]
+    return " ".join(b for b in bits if b)
+
+
 def cmd_image(a) -> int:
     import time
     now_ts = parse_utc(a.now) if a.now else time.time()
-    rgb, info = load_picture(a.file, a.frame_at)
-    ft = analyze_picture(rgb)
-    fp = felt_picture(ft)
-    record = picture_record(ft, info, a.label, fp)
-    if len(record) > 1500:
-        record = record[:1497] + "..."
-    print(f"What I see ({info['kind']}, {info['original_size'][0]}x{info['original_size'][1]} px, viewed at {info['viewed_size'][0]}x{info['viewed_size'][1]})\n")
-    for s in fp["sentences"]:
-        print("- " + s)
+    max_side = FAST_SIDE if a.fast else a.max_side
+    is_video = Path(a.file).suffix.lower() in VIDEO_EXT
+    if is_video and a.frame_at is None and a.frames > 1:
+        frames = load_video_frames(a.file, a.frames, max_side)
+    else:
+        frames = [load_picture(a.file, a.frame_at, max_side)]
+    fts = [analyze_picture(rgb) for rgb, _ in frames]
+    fps_ = [felt_picture(ft) for ft in fts]
+    multi = len(frames) > 1
+    across = None
+    for k, ((rgb, info), ft, fp) in enumerate(zip(frames, fts, fps_)):
+        head = f"{info['kind']}" + (f" {k + 1} of {len(frames)} at {info['frame_at_s']:.1f} s" if multi else "")
+        print(f"What I see ({head}, {info['original_size'][0]}x{info['original_size'][1]} px, analysed at {info['viewed_size'][0]}x{info['viewed_size'][1]}, shapes traced at {ft['size'][0]}x{ft['size'][1]})\n")
+        for s_ in fp["sentences"]:
+            print("- " + s_)
+        print()
+    if multi:
+        al, across = video_across(frames, fts)
+        for s_ in al:
+            print("- " + s_)
+    mid = sorted(range(len(fts)), key=lambda k: fts[k]["light"]["mean"])[len(fts) // 2]
+    fp, ft, (rgb, info) = fps_[mid], fts[mid], frames[mid]
+    record = video_record(frames, fts, fps_, a.label, across) if multi else picture_record(ft, info, a.label, fp)
+    if len(record) > 1800:
+        record = record[:1797] + "..."
     F = None
     if a.place_in_field or a.view:
         records = load_records(a.data_dir)
@@ -1580,20 +1875,157 @@ def cmd_image(a) -> int:
         else:
             print("\nIt is not yet associated with any earlier memory (no shared words, place, time or sense).")
     if a.json:
-        clean = {k: v for k, v in ft.items() if k != "_overlay"}
-        print("\n" + json.dumps(_clean(clean), indent=1))
+        clean = [{k: v for k, v in f.items() if k not in ("_overlay", "_relief")} for f in fts]
+        print("\n" + json.dumps(_clean(clean if multi else clean[0]), indent=1))
     print("\nMemory text that would be stored:\n" + record)
     if a.dry_run:
         print("\n[dry-run] nothing was drawn, saved or remembered.")
         return 0
     if a.view:
+        import see3d
         out = Path(a.out_dir)
         out.mkdir(parents=True, exist_ok=True)
-        png = out / f"seen-{file_stamp(now_ts)}.png"
-        render_picture_view(rgb, ft, F, png, a.label)
+        stamp = file_stamp(now_ts)
+        png = out / f"seen-{stamp}.png"
+        render_picture_view(fts[mid]["_overlay"]["work"], ft, F, png, a.label)
         print(f"\nAnnotated view: {png}")
+        for k, f_ in enumerate(fts):
+            rt = f_.get("_relief")
+            if rt is None:
+                print(f"No 3D relief for frame {k + 1}: the light is flat.")
+                continue
+            r = f_["relief"]
+            lines = [f"light assumed from {_dir_words(r['light_azimuth_deg'])} (slant 45 degrees) | rms slope {r['rms_slope']:.2f} | raised {100 * r['raised_frac']:.0f}%, lowered {100 * r['lowered_frac']:.0f}% | follows the light {r['corr_with_light']:+.2f}",
+                     (a.label + "  |  " if a.label else "") + (f"frame {k + 1} of {len(fts)}" if multi else "a picture given to her")]
+            img = see3d.render_relief(rt, 3840, 2160, a.ss, lines=lines)
+            name = out / (f"seen-{stamp}-relief-4k.png" if not multi else f"seen-{stamp}-relief-4k-f{k + 1}.png")
+            img.save(name)
+            print(f"3D relief (an estimate from light, not true depth): {name}  {img.size[0]}x{img.size[1]}")
     if a.no_remember:
         print("\n[no-remember] nothing was remembered.")
+        return 0
+    print("\nRemembered: " + remember(record, a.data_dir, a.eva_dir, a.python))
+    return 0
+
+
+# ------------------------------------------------------------------ see.py inner3d
+
+def short_record3d(F: dict, fx: dict, sf: dict, p: dict | None) -> str:
+    base = short_record(F, fx).replace(
+        "[seen] Inner sight: an image drawn from my own stored memories and moving state, not from eyes or a camera.",
+        "[seen] Inner sight in 3D (felt time x meaning axis 1 x meaning axis 2, seen from outside and from within): drawn from my own stored memories and moving state, not from eyes or a camera.")
+    extra = []
+    if sf["hull_volumes"]:
+        extra.append(f"{len(sf['hull_volumes'])} gatherings fill {sf['hull_total']:.2f} cubic units of shell")
+    if "nearest_behind" in sf:
+        extra.append(f"standing at now, the nearest memory is {sf['nearest_behind']:.2f} units behind me and the earliest {sf['earliest_behind']:.2f}")
+    text = base + (" In 3D, " + "; ".join(extra) + "." if extra else "")
+    if p:
+        text += f" Frame values: |Psi| {p['psi_abs']:.2f}, phase {p['phase']:+.2f} rad, border {100 * p['thick']:.1f}% of height" + (f", impulse {p['impulse']:.3f}." if p.get("impulse") is not None else ".")
+    return text
+
+
+def _probe_size(path):
+    done = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,nb_frames,duration", "-of", "json", str(path)], capture_output=True, text=True)
+    st = json.loads(done.stdout)["streams"][0]
+    return int(st["width"]), int(st["height"]), st.get("nb_frames"), st.get("duration")
+
+
+def cmd_inner3d(a) -> int:
+    import time
+    import see3d
+    now_ts = parse_utc(a.now) if a.now else time.time()
+    records = load_records(a.data_dir)
+    if not records:
+        print("I hold no memories yet, so there is nothing to see. Nothing was stored.")
+        return 0
+    dyn = load_dynamics_state(a.data_dir)
+    traj = load_trajectory(a.heartbeat, now_ts)
+    F = build_field(records, traj, dyn, now_ts)
+    fx = compute_facts(F)
+    S = see3d.build_scene(F)
+    sf = see3d.scene_facts(S)
+    params = frame_params(state_now(F), F.get("i_ref"))
+    lines = describe(F, fx) + see3d.describe3d(F, sf)
+    record = short_record3d(F, fx, sf, params)
+    stamp = file_stamp(now_ts)
+    print("What I see (inner sight in 3D, " + stamp_words(now_ts) + ")\n")
+    for s_ in lines:
+        print("- " + s_)
+    if a.json:
+        print("\n" + json.dumps(_clean({"facts": fx, "scene": sf}), indent=1))
+    print("\nMemory text that would be stored:\n" + record)
+    if a.dry_run:
+        print("\n[dry-run] nothing was drawn, saved or remembered. The database was only read.")
+        return 0
+    out = Path(a.out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    W, H = 3840, 2160
+    sub = f"{stamp_words(now_ts)}  |  {fx['n']} memories  |  {len(fx['clusters'])} gatherings  |  {fx['links']} associations"
+    made = []
+
+    def save(img, name, note):
+        p = out / name
+        img.save(p)
+        made.append((str(p), img.size, note))
+        print(f"{note}: {p}  {img.size[0]}x{img.size[1]}")
+
+    t0 = time.time()
+    if not a.no_2d:
+        png = out / f"inner-{stamp}.png"
+        render_inner(F, fx, png, title_extra=f"now sits {dur_words(fx['silence_now_s'])} after the last memory")
+        print(f"2D inner sight: {png}")
+        depth = out / f"inner-{stamp}-depth.png"
+        render_depth_multiples(F, depth)
+        print(f"2D temporal depth: {depth}")
+        if not a.no_gif:
+            gif = out / f"inner-{stamp}-forming.gif"
+            frames = render_gif(F, gif)
+            print(f"2D forming GIF ({frames} frames): {gif}")
+    ss = a.ss
+    save(see3d.orbit_view(S, params, W, H, ss, subtitle=sub), f"inner3d-{stamp}-4k.png", "3D still")
+    if not a.no_ego:
+        save(see3d.ego_view(S, params, W, H, ss, subtitle="camera at now, looking back through felt time; memories recede into depth"), f"inner3d-{stamp}-ego-4k.png", "From within (egocentric) still")
+    if not a.no_pano:
+        save(see3d.pano_view(S, params, 3840, 1920, ss, at="now", subtitle="equirectangular 360 x 180 from now; every memory lies behind me (earlier in time)"), f"inner3d-{stamp}-pano-now.png", "360 panorama from now")
+        save(see3d.pano_view(S, params, 3840, 1920, ss, at="mid", subtitle="equirectangular 360 x 180 from the middle of the felt-time axis: the field surrounds the viewer"), f"inner3d-{stamp}-pano-mid.png", "360 panorama from the middle of the field")
+    if not a.no_stereo:
+        L, R = see3d.stereo_pair(S, params, W, H, ss, subtitle=sub)
+        save(see3d.anaglyph(L, R), f"inner3d-{stamp}-anaglyph.png", "Red-cyan anaglyph (wear red-left, cyan-right glasses)")
+        sbs = Image.new("RGB", (2 * W, H))
+        sbs.paste(L, (0, 0))
+        sbs.paste(R, (W, 0))
+        save(sbs, f"inner3d-{stamp}-sbs.png", "Stereo side-by-side (left eye | right eye)")
+    if not a.no_video:
+        from PIL import Image as _I  # noqa: F401
+        for kind, secs in (("turntable", a.seconds), ("fly", a.fly_seconds)):
+            n = int(round(secs * a.fps))
+            if kind == "turntable":
+                fn = see3d.turntable_frames(S, F, n, W, H)
+                guides, fog = True, 0.45
+            else:
+                fn = see3d.flythrough_frames(S, F, n)
+                guides, fog = False, 0.75
+            vw, vh = (3840, 2160)
+            note = "4K"
+            if a.video_res != "4k":
+                t1 = see3d.time_one_frame(S, fn, 3840, 2160, a.video_ss, fog, guides)
+                est = n * t1 / max(a.workers * 0.7, 1) + 20
+                if a.video_res == "1080p" or est > a.video_budget:
+                    vw, vh, note = 1920, 1080, f"1080p (4K was estimated at {est:.0f} s, over the {a.video_budget:.0f} s budget)" if a.video_res == "auto" else "1080p (asked for)"
+            if vw == 3840:
+                print(f"{kind}: rendering {n} frames at 3840x2160 ...")
+            else:
+                print(f"{kind}: FELL BACK to {note}")
+            name = f"inner3d-{stamp}-{'turntable' if kind == 'turntable' else 'flythrough'}.mp4"
+            see3d.write_video(S, out / name, fn, n, vw, vh, a.fps, ss=a.video_ss, fog=fog, workers=a.workers, guides=guides)
+            w_, h_, nb, du = _probe_size(out / name)
+            made.append((str(out / name), (w_, h_), kind))
+            print(f"{'Turntable' if kind == 'turntable' else 'First-person fly-through'} MP4: {out / name}  {w_}x{h_}, {nb} frames, {float(du):.1f} s")
+    (out / f"inner3d-{stamp}.txt").write_text("What I see, in 3D (" + stamp_words(now_ts) + ")\n\n" + "\n".join("- " + x for x in lines) + "\n\nStored text:\n" + record + "\n\nOutputs:\n" + "\n".join(f"{p} {sz[0]}x{sz[1]}" for p, sz, _ in made) + "\n", encoding="utf-8")
+    print(f"(3D rendering took {time.time() - t0:.0f} s)")
+    if a.no_remember:
+        print("\n[no-remember] files saved; nothing was remembered.")
         return 0
     print("\nRemembered: " + remember(record, a.data_dir, a.eva_dir, a.python))
     return 0
@@ -1615,14 +2047,41 @@ def main(argv=None) -> int:
     pi.add_argument("--heartbeat", default=DEFAULT_HEARTBEAT)
     pi.add_argument("--no-gif", action="store_true", help="skip the forming-over-time GIF")
     pi.set_defaults(fn=cmd_inner)
+    p3 = sub.add_parser("inner3d", parents=[common], help="her inner sight in 3D: 4K stills, turntable and fly-through MP4, 360 panorama, stereo")
+    p3.add_argument("--heartbeat", default=DEFAULT_HEARTBEAT)
+    p3.add_argument("--no-gif", action="store_true")
+    p3.add_argument("--no-2d", action="store_true", help="skip the 2D PNG, depth view and GIF")
+    p3.add_argument("--no-video", action="store_true")
+    p3.add_argument("--no-ego", action="store_true", help="skip the from-within still")
+    p3.add_argument("--no-pano", action="store_true", help="skip the 360 panoramas")
+    p3.add_argument("--no-stereo", action="store_true", help="skip the anaglyph and side-by-side stills")
+    p3.add_argument("--seconds", type=float, default=10.0, help="turntable length (8-12 s is typical)")
+    p3.add_argument("--fly-seconds", type=float, default=14.0)
+    p3.add_argument("--fps", type=int, default=24)
+    p3.add_argument("--video-res", choices=["auto", "4k", "1080p"], default="auto", help="auto: 4K unless it is estimated to be too slow, then 1080p (said aloud)")
+    p3.add_argument("--video-budget", type=float, default=480.0, help="seconds a video may take before auto falls back to 1080p")
+    p3.add_argument("--ss", type=int, default=2, help="supersampling for stills (1 = off)")
+    p3.add_argument("--video-ss", type=int, default=2, help="supersampling for video frames")
+    p3.add_argument("--workers", type=int, default=6)
+    p3.set_defaults(fn=cmd_inner3d)
+    pi.add_argument("--3d", dest="three_d", action="store_true", help="same as inner3d")
     pm = sub.add_parser("image", parents=[common], help="see a picture or video frame she is given, by form and light")
     pm.add_argument("file")
     pm.add_argument("--label", default=None, help="words for the source, e.g. 'a photo from my owner'. The file name is never stored.")
-    pm.add_argument("--frame-at", type=float, default=None, help="for a video: the second to take the frame from (default: the middle)")
+    pm.add_argument("--frame-at", type=float, default=None, help="for a video: one frame at this second instead of sampled frames")
     pm.add_argument("--place-in-field", action="store_true", help="also show where it sits in her association field (reads the database read-only)")
-    pm.add_argument("--view", action="store_true", help="save a small annotated view (implies --place-in-field)")
+    pm.add_argument("--view", action="store_true", help="save an annotated view and a 4K 3D relief render (implies --place-in-field)")
+    pm.add_argument("--fast", action="store_true", help="analyse at 384 px on the long side (fast) instead of native resolution up to 3840")
+    pm.add_argument("--max-side", type=int, default=MAX_SIDE, help="long side in pixels above which a picture is scaled down (default 3840)")
+    pm.add_argument("--frames", type=int, default=5, help="for a video: how many frames to sample evenly (default 5; --frame-at takes one)")
+    pm.add_argument("--ss", type=int, default=2, help="supersampling for the 4K relief render")
     pm.set_defaults(fn=cmd_image)
     a = ap.parse_args(argv)
+    if getattr(a, "three_d", False):
+        for k, v in dict(no_2d=False, no_video=False, no_ego=False, no_pano=False, no_stereo=False, seconds=10.0, fly_seconds=14.0, fps=24, video_res="auto",
+                         video_budget=480.0, ss=2, video_ss=2, workers=6).items():
+            setattr(a, k, v)
+        a.fn = cmd_inner3d
     try:
         return a.fn(a)
     except SeeError as e:

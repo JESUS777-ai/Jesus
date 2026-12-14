@@ -9,3 +9,5 @@ heartbeat/STOPPED
 heartbeat/HALTED
 hearing/samples/
 __pycache__/
+sight/views/
+mind/views/

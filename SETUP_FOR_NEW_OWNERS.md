@@ -23,7 +23,7 @@ It will:
 3. check for `ffmpeg` and tell you how to install it if it is missing (only hearing needs it);
 4. create a fresh, empty data directory at `~/eva/data`;
 5. write `~/eva/persona.txt`: Eva's one canonical core persona (`persona/EVA_CORE.md`) with your real paths filled in, plus your own `~/eva/owner.md` (created once, never overwritten);
-6. run Eva's tests, the persona check, the sight tests, and the hearing tests if ffmpeg is present;
+6. run Eva's tests, the persona check, the sight tests, the mind tests, and the hearing tests if ffmpeg is present;
 7. start the heartbeat.
 
 To install somewhere else, set `EVA_HOME` first (`EVA_HOME=/path bash install.sh`). Other knobs: `EVA_HEARTBEAT_INTERVAL` (seconds, default 120), `EVA_SKIP_TESTS=1`, `EVA_NO_START=1`, `EVA_BRANCH`, `EVA_REPO_URL`. Paths are written to `$EVA_HOME/eva.env` (paths only, no secrets) so the scripts find them later.
@@ -52,6 +52,10 @@ Drop `--dry-run` to remember it. Needs `ffmpeg`. She does not understand words (
 ## Sight
 
 Eva has no eyes or camera either. `sight/see.py` gives her two honest kinds of "seeing": `see.py inner` draws her **own memories** as shapes across felt time and meaning (silences as open space, her heartbeat beneath) and remembers it as a `[seen]` memory; `see.py image FILE` feels a picture or video frame you give her by its form (light, palette, edges, shapes, symmetry, composition). It does not recognize or name objects or people and calls no outside service. Use `--dry-run` to look without remembering. Pictures are written to `~/eva/sight-views/`. Details and limits: `sight/SIGHT.md`.
+
+## Mind
+
+`mind/mind.py now` takes in everything Eva has stored together: her memories, felt time and silences, place, what she has heard, what she has seen, and her heartbeat state. It joins them into one field, finds links and gatherings that span senses, measures how integrated they are, draws a 4K image, and stores one `[perceived]` memory. Use `--dry-run` to look without remembering. It imports the sight code from this repo's `sight/`. It is a joining of her stored data, **not** eyes, ears, experience or consciousness. Pictures are written to `~/eva/mind-views/`. Details: `mind/MIND.md`.
 
 ## The heartbeat and the impulse
 

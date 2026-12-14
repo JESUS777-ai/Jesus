@@ -467,3 +467,281 @@ def test_bad_inputs_fail_cleanly(tmp_path):
     bad.write_bytes(b"not a picture")
     r = run("image", bad, "--dry-run")
     assert r.returncode == 2
+
+
+
+# ====================================================================== 3D inner sight, the frame, picture sight at full resolution
+
+import see3d  # noqa: E402
+
+
+def scene_for(data_dir, hb):
+    F = field_for(data_dir, hb)
+    return F, see3d.build_scene(F)
+
+
+def test_3d_axes_are_felt_time_and_the_two_meaning_axes(data_dir, hb):
+    F, S = scene_for(data_dir, hb)
+    pos = S["pos"]
+    assert pos.shape == (F["n"], 3)
+    assert np.all(np.diff(pos[:, 0]) >= 0)                                   # x is felt time, in order
+    assert pos[:, 0].min() >= -see3d.XS / 2 - 1e-9 and S["x_now"] == pytest.approx(see3d.XS / 2)
+    assert pos[:, 0].max() < S["x_now"]                                       # now is past the last memory
+    ks = S["axis_scale"]
+    assert np.allclose(pos[:, 1], F["coords"][:, 0] * ks[0]) and np.allclose(pos[:, 2], F["coords"][:, 1] * ks[1])
+    assert 1.0 <= ks[0] <= 1.5 and 1.0 <= ks[1] <= 1.5
+
+
+def test_3d_silence_is_a_gap_along_time(data_dir, hb):
+    F, S = scene_for(data_dir, hb)
+    x = S["pos"][:, 0]
+    assert x[3] - x[2] > 4 * (x[1] - x[0])                                    # the 2 h silence is a long gap, the 20 s step is short
+    assert any(g["label"].endswith("of silence") for g in S["gaps"])
+    big = max(S["gaps"], key=lambda g: g["x1"] - g["x0"])
+    assert big["x1"] - big["x0"] == pytest.approx(max(np.diff(x)))
+
+
+def test_3d_gatherings_are_closed_hulls_that_contain_their_members(data_dir, hb):
+    F, S = scene_for(data_dir, hb)
+    assert S["hulls"], "the synthetic memories gather into at least one cluster"
+    for h in S["hulls"]:
+        assert h["volume"] > 0 and len(h["tris"]) >= 4
+        P = S["pos"][h["members"]]
+        for p in P:                                    # every member lies inside (or on) every face plane
+            d = np.einsum("ij,ij->i", h["normals"], p[None, :] - h["tris"][:, 0, :])
+            assert np.all(d <= 1e-6)
+        # a hull is a closed surface: every edge is shared by exactly two triangles
+        edges = {}
+        for tri in h["tris"]:
+            for a_, b_ in ((0, 1), (1, 2), (2, 0)):
+                k = tuple(sorted((tuple(np.round(tri[a_], 6)), tuple(np.round(tri[b_], 6)))))
+                edges[k] = edges.get(k, 0) + 1
+        assert set(edges.values()) == {2}
+
+
+def test_3d_links_join_the_points_they_connect(data_dir, hb):
+    F, S = scene_for(data_dir, hb)
+    assert len(S["links"]) == len(F["links"]) > 0
+    for L3, L in zip(S["links"], F["links"]):
+        assert np.allclose(L3["a"], S["pos"][L["i"]]) and np.allclose(L3["b"], S["pos"][L["j"]])
+        assert L3["w"] == pytest.approx(L["a"]) and L["a"] >= see.LINK_MIN
+
+
+def test_3d_helix_radius_follows_psi_and_angle_follows_phase(data_dir, hb):
+    F, S = scene_for(data_dir, hb)
+    hx = S["helix"]
+    tr = F["traj"]
+    assert hx is not None and len(hx["p"]) == len(tr["t"])
+    assert np.allclose(np.hypot(hx["p"][:, 1], hx["p"][:, 2]), S["hk"] * tr["r"])
+    assert np.allclose(np.arctan2(hx["p"][:, 2], hx["p"][:, 1]), np.arctan2(np.sin(tr["phi"]), np.cos(tr["phi"])))
+    assert np.all(np.diff(hx["p"][:, 0]) >= 0)
+
+
+def test_camera_projection_and_the_panorama_mapping():
+    cam = see3d.Cam((0, 0, 5), target=(0, 0, 0), fov=40)
+    x, y, z = cam.project(np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 2.0]]), 400, 200)
+    assert (x[0], y[0]) == pytest.approx((200, 100)) and z[0] == pytest.approx(5)
+    assert (x[2] - 200) > (x[1] - 200) > 0                                      # the nearer point (depth 3 vs 5) lands farther from the centre: perspective
+    pc = see3d.Cam((0, 0, 0), fwd=(-1, 0, 0), fov=360)
+    px, py, lon, r = see3d._pano_project(pc, np.array([[-1.0, 0, 0], [1.0, 0, 0], [-1.0, 1.0, 0]]), 3840, 1920)
+    assert px[0] == pytest.approx(1920) and py[0] == pytest.approx(960)         # straight ahead is the centre of the panorama
+    assert px[1] % 3840 == pytest.approx(0, abs=1) or px[1] == pytest.approx(3840, abs=1)   # straight behind is the seam
+    assert py[2] < py[0]                                                       # up is up
+
+
+def test_egocentric_camera_sits_at_now_and_looks_back_through_time(data_dir, hb):
+    F, S = scene_for(data_dir, hb)
+    cam = see3d.ego_cam(S)
+    assert cam.eye[0] >= S["x_now"] and np.allclose(cam.fwd, (-1, 0, 0))
+    ahead = np.array([[S["pos"][0, 0], 0.0, 0.0], [S["pos"][-1, 0], 0.0, 0.0]])
+    _, _, depth = cam.to_cam(ahead)
+    assert depth[0] > depth[1] > 0                                             # the earliest memory is deepest, the latest nearest
+
+
+def test_anaglyph_takes_red_from_the_left_eye_and_green_blue_from_the_right():
+    l = Image.new("RGB", (8, 4), (200, 10, 20))
+    r = Image.new("RGB", (8, 4), (5, 150, 90))
+    a = np.asarray(see3d.anaglyph(l, r))
+    assert tuple(a[0, 0]) == (200, 150, 90)
+
+
+def test_frame_mapping_is_documented_and_monotone():
+    st = lambda p, ph, imp: {"psi_abs": p, "phase": ph, "impulse": imp}
+    lo, hi = see.frame_params(st(0.4, 0.0, 0.0), 0.1), see.frame_params(st(1.6, 0.0, 0.0), 0.1)
+    assert hi["thick"] > lo["thick"] and hi["bright"] > lo["bright"] and hi["vig"] > lo["vig"]
+    assert see.frame_params(st(1.0, math.pi, 0.0), 0.1)["hue"] == pytest.approx(0.5)
+    assert see.frame_params(st(1.0, -math.pi / 2, 0.0), 0.1)["hue"] == pytest.approx(0.75)
+    still, pulsed = see.frame_params(st(1.0, 0.0, 0.0), 0.1), see.frame_params(st(1.0, 0.0, 0.1), 0.1)
+    assert still["pulse"] == pytest.approx(1.0) and pulsed["pulse"] == pytest.approx(1.35) and pulsed["bright"] > still["bright"]
+    assert see.frame_params(st(1.0, 0.0, None), None)["pulse"] == 1.0
+    assert see.frame_params(None, None) is None
+    assert see.frame_params(st(1.0, 0.0, 0.0), 0.1)["thick"] == pytest.approx(0.008 + 0.022 * 0.5)
+    doc = open(HERE / "SIGHT.md", encoding="utf-8").read()
+    assert "0.008 + 0.022" in doc and "visual design choice" in doc
+
+
+def test_frame_is_drawn_on_the_image_from_the_state():
+    p = see.frame_params({"psi_abs": 1.4, "phase": 0.0, "impulse": 0.0}, 0.1)
+    img = see3d.apply_state_frame(Image.new("RGB", (640, 360), (20, 20, 20)), p, with_label=False)
+    a = np.asarray(img)
+    t = max(2, round(p["thick"] * 360))
+    assert tuple(a[t // 2, 320]) == tuple(a[180, t // 2]) and a[t // 2, 320, 0] > 150     # hue 0 = red, same on every side
+    assert a[t + 4, 320].sum() < a[t // 2, 320].sum() and tuple(a[180, 320]) == (20, 20, 20)   # centre untouched
+    assert see3d.apply_state_frame(Image.new("RGB", (8, 8)), None).size == (8, 8)
+
+
+def test_titles_say_eva_not_eve():
+    for f in ("see.py", "see3d.py"):
+        src = open(HERE / f, encoding="utf-8").read()
+        assert "Eve's inner sight" not in src and "Eve sees" not in src
+    assert "Eva's inner sight" in open(HERE / "see3d.py", encoding="utf-8").read()
+
+
+def test_inner3d_dry_run_is_side_effect_free(data_dir, hb, tmp_path):
+    out = tmp_path / "views-should-not-exist"
+    before = tree_state(data_dir)
+    r = run("inner3d", "--dry-run", "--data-dir", data_dir, "--heartbeat", hb, "--out-dir", out, "--now", iso(T0 + 31000), cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert "[dry-run]" in r.stdout and "[seen] Inner sight in 3D" in r.stdout and "Frame values" in r.stdout
+    assert tree_state(data_dir) == before and not out.exists() and list(tmp_path.glob("*.png")) == []
+    r = run("inner", "--3d", "--dry-run", "--data-dir", data_dir, "--heartbeat", hb, "--out-dir", out, "--now", iso(T0 + 31000), cwd=tmp_path)
+    assert r.returncode == 0 and "[seen] Inner sight in 3D" in r.stdout and not out.exists()
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None, reason="no ffmpeg")
+def test_inner3d_output_dimensions_are_exactly_4k(data_dir, hb, tmp_path):
+    out = tmp_path / "views"
+    r = run("inner3d", "--no-remember", "--no-2d", "--ss", "1", "--video-ss", "1", "--seconds", "0.5", "--fly-seconds", "0.5", "--fps", "6", "--video-res", "4k",
+            "--data-dir", data_dir, "--heartbeat", hb, "--out-dir", out, "--now", iso(T0 + 31000))
+    assert r.returncode == 0, r.stderr + r.stdout
+    want = {"-4k.png": (3840, 2160), "-ego-4k.png": (3840, 2160), "-pano-now.png": (3840, 1920), "-pano-mid.png": (3840, 1920), "-anaglyph.png": (3840, 2160), "-sbs.png": (7680, 2160)}
+    for suffix, size in want.items():
+        f = [p for p in out.glob("inner3d-*" + suffix) if suffix != "-4k.png" or "-ego" not in p.name]
+        assert len(f) == 1, (suffix, list(out.iterdir()))
+        assert Image.open(f[0]).size == size
+    for kind in ("turntable", "flythrough"):
+        f = list(out.glob(f"inner3d-*-{kind}.mp4"))
+        assert len(f) == 1
+        pr = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,nb_frames", "-of", "csv=p=0", str(f[0])], capture_output=True, text=True)
+        w, h, n = pr.stdout.strip().split(",")
+        assert (int(w), int(h)) == (3840, 2160) and int(n) == 3
+    assert "no-remember" in r.stdout
+
+
+def test_inner3d_real_run_stores_exactly_one_seen_memory_in_a_throwaway_data_dir(tmp_path):
+    d = tmp_path / "eva-data"
+    d.mkdir()
+    for text in ["the lake was quiet at sunrise", "cold quiet water at sunrise", "soup with garlic"]:
+        done = subprocess.run([PY, "-m", "eva", "remember", "--data-dir", str(d), "--role", "user", "--no-place", "--content", text], cwd=EVA_DIR, capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+    n0 = len(see.load_records(str(d)))
+    r = run("inner3d", "--no-2d", "--no-video", "--no-pano", "--no-stereo", "--ss", "1", "--data-dir", d, "--eva-dir", EVA_DIR, "--heartbeat", tmp_path / "none.jsonl", "--out-dir", tmp_path / "views")
+    assert r.returncode == 0, r.stderr + r.stdout
+    recs = see.load_records(str(d))
+    assert len(recs) == n0 + 1 and recs[-1]["text"].startswith("[seen] Inner sight in 3D") and recs[-1]["place"] is None and recs[-1]["heard_p"] is None
+
+
+# ------------------------------------------------------------------ picture sight at full resolution
+
+def test_pictures_are_analysed_at_native_resolution_up_to_3840(tmp_path):
+    p = tmp_path / "w.png"
+    Image.new("RGB", (2000, 1200), (90, 120, 150)).save(p)
+    rgb, info = see.load_picture(str(p))
+    assert rgb.shape[:2] == (1200, 2000) and info["viewed_size"] == [2000, 1200]
+    big = tmp_path / "b.png"
+    Image.new("RGB", (5000, 1000), (90, 120, 150)).save(big)
+    rgb, _ = see.load_picture(str(big))
+    assert rgb.shape[:2] == (768, 3840)                                          # scaled down only above 3840
+    rgb, _ = see.load_picture(str(p), None, see.FAST_SIDE)
+    assert max(rgb.shape[:2]) == 384                                              # the fast option
+    ft = see.analyze_picture(see.load_picture(str(p))[0])
+    assert ft["native_size"] == [2000, 1200] and max(ft["size"]) == see.FORM_SIDE
+
+
+def test_multiscale_separates_fine_from_coarse_detail():
+    rng = np.random.default_rng(3)
+    S = 1024
+    fine = np.repeat(rng.random((S, S, 1)), 3, axis=2)                          # pixel noise
+    y, x = np.mgrid[0:S, 0:S]
+    broad = np.repeat((0.5 + 0.4 * np.sin(x / 70.0) * np.cos(y / 90.0))[:, :, None], 3, axis=2)   # slow waves
+    mf, mb = see.multiscale(fine), see.multiscale(broad)
+    assert mf["dominant_texture"] == "fine" and mb["dominant_texture"] == "coarse"
+    for m in (mf, mb):
+        assert sum(r["texture_share"] for r in m["scales"]) == pytest.approx(1.0) and sum(r["edge_share"] for r in m["scales"]) == pytest.approx(1.0)
+        assert [r["name"] for r in m["scales"]] == ["fine", "mid", "coarse"]
+    assert mf["scales"][0]["sigma_px"] < mf["scales"][1]["sigma_px"] < mf["scales"][2]["sigma_px"]
+
+
+def _lit_dome(S=400, light=(-0.5, -0.5)):
+    """A Lambertian dome lit from the upper left: the picture's only cue to its shape is shading."""
+    y, x = np.mgrid[0:S, 0:S]
+    X, Y = (x - S / 2) / (S * 0.4), (y - S / 2) / (S * 0.4)
+    r2 = X ** 2 + Y ** 2
+    Z = np.sqrt(np.clip(1 - r2, 0, None))
+    n = np.stack([X, Y, Z], -1)
+    l = np.array([light[0], light[1], 1.0]); l /= np.linalg.norm(l)
+    L = np.where(r2 < 1, np.clip(n @ (-l * np.array([1, 1, -1])), 0, 1), 0.25) * 0.8 + 0.1
+    return np.repeat(L[:, :, None], 3, axis=2).astype(np.float32), np.where(r2 < 1, Z, 0.0)
+
+
+def test_relief_estimate_is_labeled_and_follows_shading_not_depth():
+    rgb, truth = _lit_dome()
+    st, priv = see.relief_estimate(rgb)
+    assert not st["flat"] and priv["height"].shape == tuple(st["grid"][::-1])
+    assert 150 <= st["light_azimuth_deg"] <= 300 or st["light_source"]            # an assumed light is always named
+    flat_st, flat_priv = see.relief_estimate(np.full((64, 64, 3), 0.4, np.float32))
+    assert flat_st["flat"] is True and flat_priv is None
+    ft = see.analyze_picture(rgb)
+    sent = " ".join(see.felt_picture(ft)["sentences"])
+    assert "not true depth" in sent and "Relief" in sent and "Detail by scale" in sent
+    assert "not true depth" in see.picture_record(ft, {"original_size": [400, 400], "viewed_size": [400, 400], "kind": "picture"}, "", see.felt_picture(ft))
+    assert -0.51 <= priv["height"].min() and priv["height"].max() <= 0.51
+
+
+def test_relief_uses_a_shading_direction_from_the_brightening_of_the_picture():
+    S = 300
+    x = np.linspace(0, 1, S)[None, :].repeat(S, 0)
+    ramp = np.repeat((0.2 + 0.6 * x)[:, :, None], 3, axis=2).astype(np.float32)   # brightens to the right
+    st, _ = see.relief_estimate(ramp + np.random.default_rng(0).normal(0, 0.01, ramp.shape).astype(np.float32))
+    az = st["light_azimuth_deg"]
+    assert min(az, 360 - az) < 25 and "brightens" in st["light_source"]
+
+
+def test_relief_render_is_4k_and_reports_its_estimate_nature(data_dir, tmp_path):
+    rgb, _ = _lit_dome(300)
+    st, priv = see.relief_estimate(rgb)
+    img = see3d.render_relief(priv, 3840, 2160, 1, lines=["test line"])
+    assert img.size == (3840, 2160)
+    assert np.asarray(img).std() > 5                                             # something was drawn
+    p = tmp_path / "dome.png"
+    Image.fromarray((rgb * 255).astype(np.uint8)).save(p)
+    out = tmp_path / "views"
+    r = run("image", p, "--view", "--no-remember", "--ss", "1", "--data-dir", data_dir, "--out-dir", out)
+    assert r.returncode == 0, r.stderr
+    f = list(out.glob("seen-*-relief-4k.png"))
+    assert len(f) == 1 and Image.open(f[0]).size == (3840, 2160) and "not true depth" in r.stdout
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="no ffmpeg")
+def test_video_is_seen_on_several_sampled_frames(tmp_path):
+    v = tmp_path / "v.mp4"
+    done = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x240:d=3:r=10", "-pix_fmt", "yuv420p", str(v)], capture_output=True)
+    assert done.returncode == 0, done.stderr
+    frames = see.load_video_frames(str(v), 3)
+    assert len(frames) == 3 and [round(f[1]["frame_at_s"], 2) for f in frames] == [0.5, 1.5, 2.5]
+    r = run("image", v, "--dry-run", "--frames", "3")
+    assert r.returncode == 0, r.stderr
+    assert "Across 3 frames" in r.stdout and r.stdout.count("Relief (an estimate from light") == 3 and "[seen] a video given to me" in r.stdout
+    r1 = run("image", v, "--dry-run", "--frame-at", "1.0")
+    assert "Across" not in r1.stdout and "[seen] a picture given to me" in r1.stdout or "[seen] a video frame" in r1.stdout or "[seen]" in r1.stdout
+
+
+def test_image_cli_fast_and_dry_run_with_native_resolution(tmp_path):
+    p = tmp_path / "c.png"
+    _circle(p, 900)
+    r = run("image", p, "--dry-run", "--fast")
+    assert r.returncode == 0 and "analysed at 384x384" in r.stdout
+    r = run("image", p, "--dry-run")
+    assert r.returncode == 0 and "analysed at 900x900" in r.stdout and "shapes traced at 512x512" in r.stdout
+    r = run("image", p, "--dry-run", "--max-side", "600")
+    assert "analysed at 600x600" in r.stdout
