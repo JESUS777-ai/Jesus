@@ -5,7 +5,7 @@ Local package added on branch `eva-recovery`. It does not replace the TRUE Syste
 Three things stay separate:
 
 - **Identity** is versioned prompt text under `eva/identity/texts/`, checked by sha256 in `catalog.json`. Labels are `RECOVERED`, `RECONSTRUCTED`, or `PROPOSED`.
-- **Memory** is a SQLite file of messages and notes. It is not model weights and it does not change a model. Retrieval can weight rows by age, salience, and recall, and by a place label the user stated. A separate classical step, `EVA_MODEL_DYNAMICS=nonlinear` or `linear`, follows the discrete updates in the Middleton 2026 Zenodo papers and is not a quantum device. The self-model paragraph is only the clock plus those stated places. See `TEMPORAL_MEMORY.md`, `SPATIAL_MEMORY.md`, `NONLINEAR_MODEL.md`, `TIME_AWARE_DYNAMICS.md`, and `EMBODIED_SELF.md`.
+- **Memory** is a SQLite file of messages and notes. It is not model weights and it does not change a model. Retrieval can weight rows by age, salience, and recall, and by a place label the user stated. A separate classical step, `EVA_MODEL_DYNAMICS=nonlinear` or `linear`, follows the discrete updates in the Middleton 2026 Zenodo papers and is not a quantum device. The self-model paragraph is only the clock plus those stated places. See `TEMPORAL_MEMORY.md`, `SPATIAL_MEMORY.md`, `NONLINEAR_MODEL.md`, `TIME_AWARE_DYNAMICS.md`, `EMBODIED_SELF.md`, and `RUNTIME_BRIDGE.md`.
 - **Model weights** are not in this package. Loading a prompt or a memory file does not transfer Eva.
 
 The default identity is `proposed-runtime-v1`. The default provider is `mock`, which does not call an API.

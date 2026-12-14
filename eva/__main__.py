@@ -2,19 +2,92 @@
 
     python -m eva --once "hello"
     python -m eva --list-identities
-    python -m eva --once "hello" --export /tmp/eva-backup
+    python -m eva serve --data-dir DIR
+    python -m eva context --data-dir DIR --message TEXT
+    python -m eva remember --data-dir DIR --role user --content TEXT
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
+from pathlib import Path
 
+from .bridge.briefing import build_context, remember, render_context
+from .bridge.http import serve
 from .identity.loader import list_identities
 from .runtime import build_runtime, default_data_dir, export_runtime
 
 
 def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if args and args[0] in {"serve", "context", "remember"}:
+        return _command(args)
+    return _legacy(args)
+
+
+def _command(args: list[str]) -> int:
+    name = args[0]
+    parser = argparse.ArgumentParser(prog=f"eva {name}")
+    parser.add_argument("--data-dir", required=True)
+    if name == "serve":
+        parser.add_argument("--host", default=os.environ.get("EVA_RUNTIME_HOST", "127.0.0.1"))
+        parser.add_argument("--port", type=int, default=int(os.environ.get("EVA_RUNTIME_PORT", "8765")))
+        parser.add_argument("--dev", action="store_true", help="Allow no token only on 127.0.0.1")
+        parsed = parser.parse_args(args[1:])
+        serve(parsed.host, parsed.port, Path(parsed.data_dir), dev=parsed.dev)
+        return 0
+    if name == "context":
+        parser.add_argument("--message", default="")
+        parser.add_argument("--place", default=None)
+        parser.add_argument(
+            "--place-kind",
+            default=None,
+            choices=["home", "outdoors", "church", "travel", "other"],
+        )
+        parser.add_argument("--json", action="store_true")
+        parsed = parser.parse_args(args[1:])
+        payload = build_context(
+            Path(parsed.data_dir),
+            message=parsed.message,
+            place=parsed.place,
+            place_kind=parsed.place_kind,
+        )
+        if parsed.json:
+            print(json.dumps(payload, ensure_ascii=False))
+        else:
+            print(render_context(payload))
+        return 0
+    parser.add_argument("--role", required=True, choices=["user", "assistant"])
+    parser.add_argument("--content", required=True)
+    parser.add_argument("--place", default=None)
+    parser.add_argument(
+        "--place-kind",
+        default=None,
+        choices=["home", "outdoors", "church", "travel", "other"],
+    )
+    parser.add_argument("--json", action="store_true")
+    parsed = parser.parse_args(args[1:])
+    saved = remember(
+        Path(parsed.data_dir),
+        role=parsed.role,
+        content=parsed.content,
+        place=parsed.place,
+        place_kind=parsed.place_kind,
+    )
+    if parsed.json:
+        print(json.dumps(saved, ensure_ascii=False))
+    else:
+        place = saved["place"] or "not stated"
+        print(
+            f"remembered role={saved['role']} place={place} "
+            f"salience={saved['salience']} record={saved['record_id']}"
+        )
+    return 0
+
+
+def _legacy(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="eva", description="PSISHIFT Eva recovery runtime")
     parser.add_argument("--once", metavar="TEXT", help="Send one message and print the reply")
     parser.add_argument("--data-dir", default=None, help="Directory for memory, audit, and state")
