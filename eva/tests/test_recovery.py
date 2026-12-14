@@ -126,19 +126,28 @@ def test_mock_conversation_keeps_history_and_does_not_use_the_network(tmp_path, 
     assert manager.state.data["identity_version"] == "proposed-runtime-v1"
 
 
-def test_qwen_default_is_the_selected_32b_model():
-    assert DEFAULT_QWEN_MODEL == "qwen2.5-32b-instruct"
+def test_qwen_defaults_to_local_qwen25_32b_without_api_key(monkeypatch):
+    from eva.providers.base import ProviderResult
 
-
-def test_qwen_requires_a_real_key_before_network_and_builds_endpoint(monkeypatch):
+    assert DEFAULT_QWEN_MODEL == "Qwen/Qwen2.5-32B-Instruct"
+    assert DEFAULT_QWEN_URL == "http://127.0.0.1:8000/v1/chat/completions"
     monkeypatch.delenv("QWEN_API_KEY", raising=False)
-    with pytest.raises(MissingCredentialError) as exc:
-        QwenProvider().complete(instructions="x", messages=[{"role": "user", "content": "hi"}])
-    assert exc.value.env_name == "QWEN_API_KEY"
-    assert DEFAULT_QWEN_URL.endswith("/chat/completions")
-    monkeypatch.setenv("QWEN_API_KEY", "replace_with_real_qwen_key")
-    with pytest.raises(MissingCredentialError):
-        QwenProvider().complete(instructions="x", messages=[{"role": "user", "content": "hi"}])
+    monkeypatch.delenv("QWEN_BASE_URL", raising=False)
+    monkeypatch.delenv("QWEN_MODEL", raising=False)
+    captured = {}
+
+    def fake_post(**kwargs):
+        captured.update(kwargs)
+        return ProviderResult(text="local response", model=kwargs["model"])
+
+    monkeypatch.setattr("eva.providers.qwen.post_chat_completions", fake_post)
+    result = QwenProvider().complete(
+        instructions="system", messages=[{"role": "user", "content": "hi"}]
+    )
+    assert result.text == "local response"
+    assert captured["url"] == DEFAULT_QWEN_URL
+    assert captured["model"] == DEFAULT_QWEN_MODEL
+    assert captured["api_key"] == ""
 
 
 def test_xai_and_openai_raise_before_any_request(tmp_path, monkeypatch):
