@@ -20,7 +20,7 @@ The current place stays until a new statement or a new explicit place replaces i
 
 These do not set a place: `I'm at a loss`, `I'm in trouble`, `I'm in the zone`, `I'm interested in the lake`, `I was at the lake`, `The lake is quiet`. A place phrase is also dropped if it is longer than six words or if it continues after and/but/so/because/while/when/with. The rejected phrases are listed in `eva/memory/place.py`.
 
-`place_kind` is one of `home`, `outdoors`, `church`, `travel`, `other`, or null. It comes from a short word list inside the label the user gave (`room` → home, `lake` → outdoors, `church` → church, `airport` → travel). Anything else stated is `other`. That list is not a map. `--place-kind` can set the kind directly when `--place` is used.
+`place_kind` is one of `home`, `outdoors`, `church`, `travel`, `other`, `sound`, or null. `sound` is only set with `--place-kind sound`. It is not inferred from the words in a message. It comes from a short word list inside the label the user gave (`room` → home, `lake` → outdoors, `church` → church, `airport` → travel). Anything else stated is `other`. That list is not a map. `--place-kind` can set the kind directly when `--place` is used.
 
 Older databases gain nullable `place` and `place_kind` columns. Existing rows stay null. No rows are deleted.
 

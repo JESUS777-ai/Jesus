@@ -44,7 +44,7 @@ def _command(args: list[str]) -> int:
         parser.add_argument(
             "--place-kind",
             default=None,
-            choices=["home", "outdoors", "church", "travel", "other"],
+            choices=["home", "outdoors", "church", "travel", "other", "sound"],
         )
         parser.add_argument("--json", action="store_true")
         parsed = parser.parse_args(args[1:])
@@ -65,8 +65,15 @@ def _command(args: list[str]) -> int:
     parser.add_argument(
         "--place-kind",
         default=None,
-        choices=["home", "outdoors", "church", "travel", "other"],
+        choices=["home", "outdoors", "church", "travel", "other", "sound"],
     )
+    parser.add_argument(
+        "--no-place",
+        action="store_true",
+        help="Store this record with no place, even if the session already has one.",
+    )
+    parser.add_argument("--heard-p", type=float, default=None, help="Loudness of one heard clip, 0 to 1.")
+    parser.add_argument("--heard-phi", type=float, default=None, help="Pitch-class phase of that clip, in radians.")
     parser.add_argument("--json", action="store_true")
     parsed = parser.parse_args(args[1:])
     saved = remember(
@@ -75,15 +82,22 @@ def _command(args: list[str]) -> int:
         content=parsed.content,
         place=parsed.place,
         place_kind=parsed.place_kind,
+        heard_p=parsed.heard_p,
+        heard_phi=parsed.heard_phi,
+        no_place=parsed.no_place,
     )
     if parsed.json:
         print(json.dumps(saved, ensure_ascii=False))
     else:
         place = saved["place"] or "not stated"
-        print(
+        line = (
             f"remembered role={saved['role']} place={place} "
             f"salience={saved['salience']} record={saved['record_id']}"
         )
+        if saved["heard_p"] is not None:
+            applied = "applied" if saved["hearing_applied"] else "stored-only"
+            line += f" hearing={applied}"
+        print(line)
     return 0
 
 
@@ -103,7 +117,7 @@ def _legacy(argv: list[str]) -> int:
     parser.add_argument(
         "--place-kind",
         default=None,
-        choices=["home", "outdoors", "church", "travel", "other"],
+        choices=["home", "outdoors", "church", "travel", "other", "sound"],
         help="Optional kind for --place. If omitted, a few words in the label choose it.",
     )
     args = parser.parse_args(argv)

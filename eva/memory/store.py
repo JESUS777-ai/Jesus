@@ -174,7 +174,7 @@ class MemoryStore:
         created = format_timestamp(self.now())
         weight = resolve_salience(content, salience)
         if place_kind is not None and place_kind not in PLACE_KINDS:
-            raise ValueError("place_kind must be home, outdoors, church, travel, or other")
+            raise ValueError("place_kind must be home, outdoors, church, travel, other, or sound")
         stored_place = " ".join(place.split()) if place and place.strip() else None
         with immediate(self._db):
             self._db.execute(
@@ -258,7 +258,7 @@ class MemoryStore:
     ) -> None:
         """Remember a place the user stated or passed in. Does not look anything up."""
         if place_kind not in PLACE_KINDS:
-            raise ValueError("place_kind must be home, outdoors, church, travel, or other")
+            raise ValueError("place_kind must be home, outdoors, church, travel, other, or sound")
         if source not in {"stated", "explicit"}:
             raise ValueError("place source must be stated or explicit")
         with immediate(self._db):

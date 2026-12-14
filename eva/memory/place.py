@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-PLACE_KINDS = ("home", "outdoors", "church", "travel", "other")
+PLACE_KINDS = ("home", "outdoors", "church", "travel", "other", "sound")
 DEFAULT_PLACE_BOOST = 0.5
 DEFAULT_PLACE_KIND_BOOST = 0.2
 
@@ -152,7 +152,7 @@ def resolve_explicit_place(place: str, place_kind: str | None = None) -> tuple[s
     else:
         kind = place_kind.strip().lower()
     if kind not in PLACE_KINDS:
-        raise ValueError("place_kind must be home, outdoors, church, travel, or other")
+        raise ValueError("place_kind must be home, outdoors, church, travel, other, or sound")
     return (label, kind)
 
 

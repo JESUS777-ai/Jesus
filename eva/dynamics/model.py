@@ -22,6 +22,7 @@ from pathlib import Path
 
 from ..db import connect, immediate
 from ..memory.temporal import as_utc, format_timestamp, parse_timestamp
+from .hearing import add_hearing, hearing_enabled
 from .reconstructed import (
     blank_aux,
     box_muller,
@@ -195,6 +196,7 @@ def advance_numbers(
     now: datetime | None = None,
     dt_seconds: float | None = None,
     time_aware: bool | str | None = None,
+    hearing: bool | str | None = None,
 ) -> dict:
     """One discrete step. `state` is not mutated; a new dict is returned.
 
@@ -205,6 +207,7 @@ def advance_numbers(
     use_reconstructed = reconstructed_enabled(reconstructed)
     enabled = resolve_terms(use_reconstructed, terms)
     aware = time_aware_enabled(time_aware)
+    couple_hearing = hearing_enabled(hearing)
     dt, stamp, silence_measured = resolve_silence(state, now, dt_seconds, aware)
     scale = silence_scale(dt) if aware else 1.0
     if aware and scale == 0.0:
@@ -214,6 +217,10 @@ def advance_numbers(
         frozen["last_step_at"] = stamp
         frozen["dt_seconds"] = 0.0 if silence_measured else None
         frozen["silence_measured"] = silence_measured
+        if couple_hearing:
+            frozen["psi_real"], frozen["psi_imag"] = add_hearing(
+                float(frozen["psi_real"]), float(frozen["psi_imag"]), signals
+            )
         return frozen
     real = float(state["psi_real"])
     imag = float(state["psi_imag"])
@@ -410,6 +417,10 @@ def advance_numbers(
     elif aware:
         next_real = real + scale * (next_real - real)
         next_imag = imag + scale * (next_imag - imag)
+    # RECONSTRUCTED hearing impulse, once per clip, after the ordinary step.
+    # Off by default. Silence (p = 0) and a missing clip add nothing.
+    if couple_hearing:
+        next_real, next_imag = add_hearing(next_real, next_imag, signals)
     return {
         "psi_real": next_real,
         "psi_imag": next_imag,
