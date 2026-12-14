@@ -21,7 +21,7 @@ from ..providers.base import MissingCredentialError
 from ..runtime import build_runtime
 
 MAX_BODY = 32_000
-_SECRET_ENV = ("EVA_RUNTIME_TOKEN", "OPENAI_API_KEY", "XAI_API_KEY", "EVA_OWNER_PASSPHRASE")
+_SECRET_ENV = ("EVA_RUNTIME_TOKEN", "OPENAI_API_KEY", "XAI_API_KEY", "QWEN_API_KEY", "EVA_OWNER_PASSPHRASE")
 
 
 def tokens_equal(provided: str, expected: str) -> bool:
