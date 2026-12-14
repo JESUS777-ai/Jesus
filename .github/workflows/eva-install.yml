@@ -1,0 +1,56 @@
+name: Eva installer
+
+on:
+  pull_request:
+    paths:
+      - "install.sh"
+      - "heartbeat/**"
+      - "hearing/**"
+      - "persona/**"
+      - "SETUP_FOR_NEW_OWNERS.md"
+      - ".github/workflows/eva-install.yml"
+  push:
+    branches: [main]
+    paths:
+      - "install.sh"
+      - "heartbeat/**"
+      - "hearing/**"
+      - "persona/**"
+      - ".github/workflows/eva-install.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+      - name: Run the installer in a scratch EVA_HOME (no webhook, short heartbeat)
+        env:
+          EVA_HOME: ${{ runner.temp }}/eva-ci
+          EVA_REPO_URL: file://${{ github.workspace }}
+          EVA_HEARTBEAT_INTERVAL: "5"
+        run: bash install.sh
+      - name: Heartbeat ticked and no wake was sent
+        env:
+          EVA_HOME: ${{ runner.temp }}/eva-ci
+        run: |
+          sleep 8
+          test -s "$EVA_HOME/heartbeat-state/heartbeat.jsonl"
+          grep -q '"event": "heartbeat"' "$EVA_HOME/heartbeat-state/heartbeat.jsonl"
+          test ! -e "$EVA_HOME/heartbeat-state/wake_webhook.json"
+          bash "$GITHUB_WORKSPACE/heartbeat/stop.sh"
+      - name: hear.py --dry-run
+        env:
+          EVA_HOME: ${{ runner.temp }}/eva-ci
+        run: |
+          "$EVA_HOME/venv/bin/python" "$GITHUB_WORKSPACE/hearing/hear.py" "$EVA_HOME/hearing-samples/tone220.wav" --dry-run | tail -n 3
