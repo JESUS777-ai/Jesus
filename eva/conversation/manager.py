@@ -9,7 +9,7 @@ from ..conversation.boundary import RUNTIME_BOUNDARY
 from ..dynamics.model import DynamicsStore
 from ..embodiment import embodied_frame
 from ..identity.loader import Identity
-from ..memory.place import extract_stated_place, resolve_explicit_place
+from ..memory.place import extract_stated_place, normalize_place, resolve_explicit_place
 from ..memory.store import LOCAL_USER, MemoryStore
 from ..memory.temporal import parse_timestamp, perspective_line, render_memory_line
 from ..providers.base import MissingCredentialError
@@ -89,7 +89,16 @@ class ConversationManager:
         if current_place:
             last_here = self.memory.last_time_at_place(user_id, current_place, now=now)
         prior_records = self.memory.records_for_user(user_id)
-        dynamics_view = self.dynamics.advance()
+        dynamics_view = self.dynamics.advance(
+            self._dynamics_signals(
+                user_text,
+                prior_records,
+                previous_conversation,
+                now,
+                current_place,
+                current_kind,
+            )
+        )
         self.audit.append(
             "dynamics_step",
             {
@@ -214,6 +223,49 @@ class ConversationManager:
             identity_version=self.identity.id,
             provider=self.provider.name,
         )
+
+    def _dynamics_signals(
+        self,
+        user_text: str,
+        records: list[dict],
+        previous_conversation,
+        now,
+        place: str | None,
+        place_kind: str | None,
+    ) -> dict:
+        recent = [row for row in records if row.get("salience") is not None][-5:]
+        if recent:
+            mean = sum(float(row["salience"]) for row in recent) / len(recent)
+            memory_signal = max(-1.0, min(1.0, (mean - 0.35) / 0.65))
+        else:
+            memory_signal = 0.0
+        if previous_conversation is None:
+            gap_days = 0.0
+        else:
+            gap_days = max(0.0, (now - previous_conversation).total_seconds() / 86400.0)
+        place_match = 0.0
+        if place and str(place).strip():
+            target = normalize_place(str(place))
+            same = False
+            same_kind = False
+            for row in records:
+                if not row.get("place"):
+                    continue
+                if normalize_place(str(row["place"])) == target:
+                    same = True
+                elif place_kind and row.get("place_kind") == place_kind:
+                    same_kind = True
+            if same:
+                place_match = 1.0
+            elif same_kind:
+                place_match = 0.5
+        return {
+            "text": user_text,
+            "memory_signal": memory_signal,
+            "gap_days": gap_days,
+            "place_match": place_match,
+            "user_present": True,
+        }
 
     def _other_memories(
         self,

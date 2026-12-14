@@ -87,6 +87,8 @@ The prompt line says the numbers are CPU arithmetic after these papers, not a qu
 
 Memory retrieval is unchanged: `relevance * time_weight * spatial_weight`. The papers do not define that retrieval score, so this step does not replace it. The new numbers are added to the prompt beside it. The embodied self-model that reads the same numbers is in `EMBODIED_SELF.md`.
 
+Terms the papers name and do not formula are still zero unless `EVA_RECONSTRUCTED_TERMS=on`. Those stand-ins are labeled reconstructed in `RECONSTRUCTED_TERMS.md`. They are not additional equations from the papers.
+
 ## Tests
 
 ```text

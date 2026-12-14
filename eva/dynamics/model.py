@@ -20,6 +20,26 @@ import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
+from .reconstructed import (
+    blank_aux,
+    box_muller,
+    memory_term,
+    mood_step,
+    noise_term,
+    reconstructed_enabled,
+    recursion_term,
+    residual_feedback,
+    residual_update,
+    resolve_terms,
+    sentiment_term,
+    sentiment_valence,
+    spatiotemporal_term,
+    anchor_term,
+    update_awareness,
+    update_depth,
+    update_theta,
+)
+
 # Quoted constants from the state-evolution paper, section 2 and section 17.
 LAMBDA_LOOP = 0.12
 FIBONACCI_SCALE = 0.1  # section 2.2; the displayed sum on page 2 omits this factor
@@ -79,14 +99,25 @@ class DynamicsView:
     context: str
 
 
-def _capacity_raw() -> float:
-    """Section 17 with the held inputs above. The deltas are then all zero."""
-    delta_meta = (AWARENESS_OF_AWARENESS_HELD - 0.5) * 0.2
-    delta_mood = MOOD_HELD * 0.15 * (1.0 - VOLATILITY_HELD * 0.5)
-    delta_coherence = (COHERENCE_HELD - 0.5) * 0.1
-    delta_recursion = -RECURSION_DEPTH_HELD / 12.0 * 0.15
+def _capacity_from(awareness_of_awareness: float, mood: float, volatility: float, coherence: float, depth: float) -> float:
+    """Section 17. Callers pass either the held neutrals or reconstructed inputs."""
+    delta_meta = (awareness_of_awareness - 0.5) * 0.2
+    delta_mood = mood * 0.15 * (1.0 - volatility * 0.5)
+    delta_coherence = (coherence - 0.5) * 0.1
+    delta_recursion = -depth / 12.0 * 0.15
     raw = I_BASE + delta_meta + delta_mood + delta_coherence + delta_recursion
     return min(I_MAX, max(I_MIN, raw))
+
+
+def _capacity_raw() -> float:
+    """Section 17 with the held inputs above. The deltas are then all zero."""
+    return _capacity_from(
+        AWARENESS_OF_AWARENESS_HELD,
+        MOOD_HELD,
+        VOLATILITY_HELD,
+        COHERENCE_HELD,
+        RECURSION_DEPTH_HELD,
+    )
 
 
 def _sample_variance(values: list[float]) -> float:
@@ -96,9 +127,22 @@ def _sample_variance(values: list[float]) -> float:
     return sum((item - mean) ** 2 for item in values) / (len(values) - 1)
 
 
-def advance_numbers(state: dict, mode: str) -> dict:
-    """One discrete step. `state` is not mutated; a new dict is returned."""
+def advance_numbers(
+    state: dict,
+    mode: str,
+    *,
+    reconstructed: bool | str | None = False,
+    terms: dict | None = None,
+    signals: dict | None = None,
+) -> dict:
+    """One discrete step. `state` is not mutated; a new dict is returned.
+
+    reconstructed=False, the default, is the closed-form step only. The
+    reconstructed terms are added only when that flag is on.
+    """
     mode = resolve_mode(mode)
+    use_reconstructed = reconstructed_enabled(reconstructed)
+    enabled = resolve_terms(use_reconstructed, terms)
     real = float(state["psi_real"])
     imag = float(state["psi_imag"])
     prev_real = float(state["prev_real"])
@@ -112,13 +156,54 @@ def advance_numbers(state: dict, mode: str) -> dict:
     peak_epsilon = float(state["peak_epsilon"])
     overlaps = list(state["overlaps"])
     magnitude = math.hypot(real, imag)
+    aux = blank_aux(int(state.get("seed", 0)))
+    for key, value in aux.items():
+        if key in state:
+            aux[key] = state[key]
+    drive = signals or {}
+    awareness = AWARENESS_HELD
+    theta = THETA_LOOP_HELD
+    depth = float(RECURSION_DEPTH_HELD)
+    mood = MOOD_HELD
+    volatility = VOLATILITY_HELD
+    awareness_of_awareness = AWARENESS_OF_AWARENESS_HELD
+    coherence = COHERENCE_HELD
+    if any(enabled.values()):
+        if enabled["awareness"]:
+            awareness, awareness_of_awareness = update_awareness(float(aux["awareness"]), magnitude, capacity)
+            aux["awareness"] = awareness
+            aux["awareness_of_awareness"] = awareness_of_awareness
+        if enabled["theta"]:
+            argument_now = math.atan2(imag, real) if magnitude > 0.0 else 0.0
+            theta = update_theta(float(aux["theta_loop"]), argument_now)
+            aux["theta_loop"] = theta
+        if enabled["sentiment"]:
+            history, mood, volatility = mood_step(
+                float(aux["mood"]),
+                list(aux["sentiment_history"]),
+                sentiment_valence(str(drive.get("text") or "")),
+            )
+            aux["sentiment_history"] = history
+            aux["mood"] = mood
+            aux["volatility"] = volatility
+        if enabled["recursion"]:
+            loop_strength = math.tanh(magnitude * awareness)
+            depth = update_depth(float(aux["depth"]), loop_strength)
+            aux["depth"] = depth
+        if enabled["spatiotemporal"]:
+            coherence = 0.5 + 0.5 * max(0.0, min(1.0, float(drive.get("place_match") or 0.0)))
 
     # Linear pieces: current state, plus the section 2.2 scaled previous state.
     next_real = real + FIBONACCI_SCALE * prev_real
     next_imag = imag + FIBONACCI_SCALE * prev_imag
+    predicted_real = real + FIBONACCI_SCALE * prev_real
+    predicted_imag = imag + FIBONACCI_SCALE * prev_imag
 
     if mode == "nonlinear":
-        raw_capacity = _capacity_raw()
+        if any(enabled.values()):
+            raw_capacity = _capacity_from(awareness_of_awareness, mood, volatility, coherence, depth)
+        else:
+            raw_capacity = _capacity_raw()
         capacity = capacity + I_SMOOTH * (raw_capacity - capacity)
         capacity = min(I_MAX, max(I_MIN, capacity))
         # Section 2.3: Psi * (I - |Psi|).
@@ -126,15 +211,68 @@ def advance_numbers(state: dict, mode: str) -> dict:
         next_real += real * factor
         next_imag += imag * factor
         # Section 2.6: lambda * conj(Psi) * A, A = tanh(|Psi| * awareness) * exp(i*(theta + arg)).
-        loop_amp = math.tanh(magnitude * AWARENESS_HELD)
+        loop_amp = math.tanh(magnitude * awareness)
         argument = math.atan2(imag, real) if magnitude > 0.0 else 0.0
-        phase = THETA_LOOP_HELD + argument
+        phase = theta + argument
         attractor_real = loop_amp * math.cos(phase)
         attractor_imag = loop_amp * math.sin(phase)
         coupled_real = real * attractor_real + imag * attractor_imag
         coupled_imag = real * attractor_imag - imag * attractor_real
         next_real += LAMBDA_LOOP * coupled_real
         next_imag += LAMBDA_LOOP * coupled_imag
+        if enabled["memory"]:
+            added_real, added_imag, aux["memory_trace"] = memory_term(
+                float(aux["memory_trace"]),
+                float(drive.get("memory_signal") or 0.0),
+            )
+            next_real += added_real
+            next_imag += added_imag
+        if enabled["sentiment"]:
+            added_real, added_imag = sentiment_term(sentiment_valence(str(drive.get("text") or "")))
+            next_real += added_real
+            next_imag += added_imag
+        if enabled["recursion"]:
+            added_real, added_imag = recursion_term(theta, depth)
+            next_real += added_real
+            next_imag += added_imag
+        if enabled["noise"]:
+            xi_real, xi_imag, aux["rng_counter"] = box_muller(int(aux["seed"]), int(aux["rng_counter"]))
+            added_real, added_imag = noise_term(xi_real, xi_imag)
+            next_real += added_real
+            next_imag += added_imag
+        if enabled["spatiotemporal"]:
+            added_real, added_imag = spatiotemporal_term(
+                float(drive.get("gap_days") or 0.0),
+                float(drive.get("place_match") or 0.0),
+            )
+            next_real += added_real
+            next_imag += added_imag
+        if enabled["anchor"]:
+            added_real, added_imag = anchor_term(
+                real,
+                imag,
+                float(aux["anchor_real"]),
+                float(aux["anchor_imag"]),
+                bool(drive.get("user_present", True)),
+            )
+            next_real += added_real
+            next_imag += added_imag
+        if enabled["residual"]:
+            # RECONSTRUCTED predicted_delta: the linear forecast Psi + 0.1*Psi_prev.
+            aux["residual_real"], aux["residual_imag"] = residual_update(
+                float(aux["residual_real"]),
+                float(aux["residual_imag"]),
+                next_real,
+                next_imag,
+                predicted_real,
+                predicted_imag,
+            )
+            added_real, added_imag = residual_feedback(
+                float(aux["residual_real"]),
+                float(aux["residual_imag"]),
+            )
+            next_real += added_real
+            next_imag += added_imag
         # Signaling paper section 2.3, applied to this one amplitude, then no renormalization
         # to 1: paper 1's |Psi| is supposed to move relative to I(t).
         pre_abs_sq = next_real * next_real + next_imag * next_imag
@@ -165,8 +303,8 @@ def advance_numbers(state: dict, mode: str) -> dict:
         omega = (
             omega
             + OMEGA_DRIVE * min(magnitude * magnitude, OMEGA_CAP)
-            + 0.05 * RECURSION_DEPTH_HELD * AWARENESS_HELD
-            - VOLATILITY_HELD * 0.02
+            + 0.05 * depth * awareness
+            - volatility * 0.02
             - omega * OMEGA_FRICTION
         )
     return {
@@ -184,6 +322,7 @@ def advance_numbers(state: dict, mode: str) -> dict:
         "overlaps": overlaps,
         "step_index": int(state["step_index"]) + 1,
         "mode": mode,
+        **aux,
     }
 
 
@@ -203,6 +342,7 @@ def _initial() -> dict:
         "overlaps": [],
         "step_index": 0,
         "mode": "nonlinear",
+        **blank_aux(0),
     }
 
 
@@ -241,9 +381,10 @@ def _view(state: dict) -> DynamicsView:
 class DynamicsStore:
     """One row in the memory SQLite file. Not weights."""
 
-    def __init__(self, path: Path, mode: str | None = None) -> None:
+    def __init__(self, path: Path, mode: str | None = None, reconstructed: bool | str | None = None) -> None:
         self.path = Path(path)
         self.mode = resolve_mode(mode)
+        self.reconstructed = reconstructed_enabled(reconstructed)
         self._db = sqlite3.connect(self.path)
         self._db.row_factory = sqlite3.Row
         self._db.execute(
@@ -263,10 +404,16 @@ class DynamicsStore:
                 peak_epsilon REAL NOT NULL,
                 overlaps_json TEXT NOT NULL,
                 step_index INTEGER NOT NULL,
-                mode TEXT NOT NULL
+                mode TEXT NOT NULL,
+                reconstructed_json TEXT NOT NULL DEFAULT '{}'
             )
             """
         )
+        columns = {row[1] for row in self._db.execute("PRAGMA table_info(dynamics_state)")}
+        if "reconstructed_json" not in columns:
+            self._db.execute(
+                "ALTER TABLE dynamics_state ADD COLUMN reconstructed_json TEXT NOT NULL DEFAULT '{}'"
+            )
         row = self._db.execute("SELECT id FROM dynamics_state WHERE id = 1").fetchone()
         if row is None:
             initial = _initial()
@@ -282,11 +429,18 @@ class DynamicsStore:
             return _initial()
         state = dict(row)
         state["overlaps"] = json.loads(state.pop("overlaps_json"))
+        extra = json.loads(state.pop("reconstructed_json", None) or "{}")
         state.pop("id", None)
+        state.update(extra)
         return state
 
-    def advance(self) -> DynamicsView:
-        state = advance_numbers(self.read(), self.mode)
+    def advance(self, signals: dict | None = None) -> DynamicsView:
+        state = advance_numbers(
+            self.read(),
+            self.mode,
+            reconstructed=self.reconstructed,
+            signals=signals,
+        )
         for key in ("psi_real", "psi_imag", "capacity", "omega", "epsilon"):
             if not math.isfinite(float(state[key])):
                 raise RuntimeError("Dynamics step produced a non-finite value")
@@ -300,8 +454,8 @@ class DynamicsStore:
             INSERT INTO dynamics_state (
                 id, psi_real, psi_imag, prev_real, prev_imag, capacity, omega,
                 epsilon, momentum, resonance_phase, bias_accumulator, peak_epsilon,
-                overlaps_json, step_index, mode
-            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                overlaps_json, step_index, mode, reconstructed_json
+            ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 psi_real = excluded.psi_real,
                 psi_imag = excluded.psi_imag,
@@ -316,7 +470,8 @@ class DynamicsStore:
                 peak_epsilon = excluded.peak_epsilon,
                 overlaps_json = excluded.overlaps_json,
                 step_index = excluded.step_index,
-                mode = excluded.mode
+                mode = excluded.mode,
+                reconstructed_json = excluded.reconstructed_json
             """,
             (
                 state["psi_real"],
@@ -333,5 +488,6 @@ class DynamicsStore:
                 json.dumps(state["overlaps"]),
                 state["step_index"],
                 state["mode"],
+                json.dumps({key: state[key] for key in blank_aux() if key in state}),
             ),
         )
