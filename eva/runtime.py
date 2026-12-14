@@ -8,6 +8,7 @@ from .audit.log import AuditLog
 from .audit.state import VersionedState
 from .backup.export import export_bundle
 from .conversation.manager import ConversationManager
+from .dynamics.model import DynamicsStore
 from .identity.loader import load_identity
 from .memory.store import MemoryStore
 from .providers import make_provider
@@ -30,6 +31,7 @@ def build_runtime(
     scripture_path: Path | None = None,
     provider_instance=None,
     clock=None,
+    dynamics_mode: str | None = None,
 ) -> ConversationManager:
     directory = Path(data_dir) if data_dir is not None else default_data_dir()
     directory.mkdir(parents=True, exist_ok=True)
@@ -41,6 +43,7 @@ def build_runtime(
         env_corpus = os.environ.get("EVA_SCRIPTURE_CORPUS", "").strip()
         corpus = Path(env_corpus) if env_corpus else None
     memory = MemoryStore(directory / "memory.sqlite", clock=clock)
+    dynamics = DynamicsStore(memory.path, mode=dynamics_mode)
     audit = AuditLog(directory / "audit.jsonl")
     state = VersionedState(directory / "state.json", identity_version=identity.id)
     tools = build_default_tools(ScriptureHelper(corpus))
@@ -52,6 +55,7 @@ def build_runtime(
         audit=audit,
         state=state,
         tools=tools,
+        dynamics=dynamics,
     )
 
 
