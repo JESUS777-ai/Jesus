@@ -14,7 +14,7 @@ from eva.identity.loader import IdentityIntegrityError, list_identities, load_id
 from eva.memory.store import MemoryStore
 from eva.providers.base import MissingCredentialError, ProviderResult, ToolCall
 from eva.providers.openai import OpenAIProvider
-from eva.providers.qwen import QwenProvider, DEFAULT_QWEN_URL
+from eva.providers.qwen import QwenProvider, DEFAULT_QWEN_URL, DEFAULT_QWEN_MODEL
 from eva.providers.xai import XAIProvider
 from eva.runtime import build_runtime, export_runtime
 from eva.scripture.linguistics import ScriptureHelper
@@ -124,6 +124,10 @@ def test_mock_conversation_keeps_history_and_does_not_use_the_network(tmp_path, 
     assert manager.state.data["includes_model_weights"] is False
     assert manager.state.data["event_count"] == manager.audit.count
     assert manager.state.data["identity_version"] == "proposed-runtime-v1"
+
+
+def test_qwen_default_is_the_selected_32b_model():
+    assert DEFAULT_QWEN_MODEL == "qwen2.5-32b-instruct"
 
 
 def test_qwen_requires_a_real_key_before_network_and_builds_endpoint(monkeypatch):
