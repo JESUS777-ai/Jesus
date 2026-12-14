@@ -2,27 +2,77 @@
 
 This is a log of messages and notes. It is not model weights, it does not
 change a model's parameters, and loading it does not restore anyone's identity.
+
+Opening an older database adds columns. Rows are kept. A created_at that is
+already stored is left as it is. A blank created_at is filled with the
+migration clock. last_recalled_at starts equal to created_at, and recall_count
+starts at 0, which means the row has not been recalled yet.
 """
 from __future__ import annotations
 
+import json
+import os
 import sqlite3
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 
+from .temporal import (
+    DEFAULT_HALF_LIFE_DAYS,
+    DEFAULT_SALIENCE,
+    DEFAULT_SALIENCE_PROTECTION,
+    DEFAULT_SPACING_BONUS,
+    DEFAULT_TIMEZONE,
+    as_utc,
+    elapsed_line,
+    format_timestamp,
+    parse_timestamp,
+    resolve_salience,
+    salience_for,
+    score_memory,
+    utc_now,
+)
+
 RECORD_CLASS = "memory"
+LOCAL_USER = "local"
 
 
-def _now() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+def _setting_float(explicit: float | None, env_name: str, default: float) -> float:
+    if explicit is not None:
+        return float(explicit)
+    raw = os.environ.get(env_name, "").strip()
+    if not raw:
+        return default
+    return float(raw)
+
+
+def _setting_text(explicit: str | None, env_name: str, default: str) -> str:
+    if explicit is not None and explicit.strip():
+        return explicit.strip()
+    raw = os.environ.get(env_name, "").strip()
+    return raw or default
 
 
 class MemoryStore:
     """Persistent records for this runtime. record_class is always 'memory'."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(
+        self,
+        path: Path,
+        *,
+        clock=None,
+        half_life_days: float | None = None,
+        protection: float | None = None,
+        spacing_bonus: float | None = None,
+        timezone_name: str | None = None,
+    ) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._clock = clock or utc_now
+        self.half_life_days = _setting_float(half_life_days, "EVA_MEMORY_HALF_LIFE_DAYS", DEFAULT_HALF_LIFE_DAYS)
+        self.protection = _setting_float(protection, "EVA_MEMORY_SALIENCE_PROTECTION", DEFAULT_SALIENCE_PROTECTION)
+        self.spacing_bonus = _setting_float(spacing_bonus, "EVA_MEMORY_SPACING_BONUS", DEFAULT_SPACING_BONUS)
+        self.timezone_name = _setting_text(timezone_name, "EVA_TIMEZONE", DEFAULT_TIMEZONE)
         self._db = sqlite3.connect(self.path)
         self._db.row_factory = sqlite3.Row
         self._db.executescript(
@@ -32,7 +82,8 @@ class MemoryStore:
                 created_at TEXT NOT NULL,
                 identity_version TEXT NOT NULL,
                 provider TEXT NOT NULL,
-                title TEXT NOT NULL DEFAULT ''
+                title TEXT NOT NULL DEFAULT '',
+                user_id TEXT NOT NULL DEFAULT 'local'
             );
             CREATE TABLE IF NOT EXISTS records (
                 id TEXT PRIMARY KEY,
@@ -44,20 +95,40 @@ class MemoryStore:
                 source TEXT NOT NULL,
                 identity_version TEXT,
                 record_class TEXT NOT NULL DEFAULT 'memory'
-                    CHECK (record_class = 'memory')
+                    CHECK (record_class = 'memory'),
+                last_recalled_at TEXT,
+                recall_count INTEGER NOT NULL DEFAULT 0,
+                salience REAL NOT NULL DEFAULT 0.35
             );
             """
         )
+        self._migrate()
         self._db.commit()
 
     def close(self) -> None:
         self._db.close()
 
-    def create_session(self, *, identity_version: str, provider: str, title: str = "") -> str:
+    def now(self) -> datetime:
+        value = self._clock()
+        if isinstance(value, str):
+            return parse_timestamp(value)
+        return as_utc(value)
+
+    def create_session(
+        self,
+        *,
+        identity_version: str,
+        provider: str,
+        title: str = "",
+        user_id: str = LOCAL_USER,
+    ) -> str:
         session_id = uuid.uuid4().hex
         self._db.execute(
-            "INSERT INTO sessions (id, created_at, identity_version, provider, title) VALUES (?, ?, ?, ?, ?)",
-            (session_id, _now(), identity_version, provider, title),
+            """
+            INSERT INTO sessions (id, created_at, identity_version, provider, title, user_id)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (session_id, format_timestamp(self.now()), identity_version, provider, title, user_id or LOCAL_USER),
         )
         self._db.commit()
         return session_id
@@ -78,6 +149,7 @@ class MemoryStore:
         session_id: str | None = None,
         identity_version: str | None = None,
         record_class: str = RECORD_CLASS,
+        salience: float | None = None,
     ) -> str:
         if record_class != RECORD_CLASS:
             raise ValueError(
@@ -86,16 +158,18 @@ class MemoryStore:
         if kind not in {"message", "note"}:
             raise ValueError("kind must be message or note")
         record_id = uuid.uuid4().hex
+        created = format_timestamp(self.now())
+        weight = resolve_salience(content, salience)
         self._db.execute(
             """
             INSERT INTO records (
                 id, created_at, session_id, kind, role, content, source,
-                identity_version, record_class
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                identity_version, record_class, last_recalled_at, recall_count, salience
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 record_id,
-                _now(),
+                created,
                 session_id,
                 kind,
                 role,
@@ -103,6 +177,9 @@ class MemoryStore:
                 source,
                 identity_version,
                 RECORD_CLASS,
+                created,
+                0,
+                weight,
             ),
         )
         self._db.commit()
@@ -120,17 +197,168 @@ class MemoryStore:
         return [dict(row) for row in rows]
 
     def list_records(self) -> list[dict]:
-        rows = self._db.execute(
-            "SELECT * FROM records ORDER BY rowid"
-        ).fetchall()
+        rows = self._db.execute("SELECT * FROM records ORDER BY rowid").fetchall()
         return [dict(row) for row in rows]
 
-    def export_jsonl(self) -> str:
-        import json
+    def mark_recalled(self, record_id: str, *, now: datetime | None = None) -> dict:
+        """Restart this row's decay clock and add one to recall_count."""
+        stamp = format_timestamp(now or self.now())
+        cursor = self._db.execute(
+            """
+            UPDATE records
+            SET last_recalled_at = ?, recall_count = recall_count + 1
+            WHERE id = ?
+            """,
+            (stamp, record_id),
+        )
+        self._db.commit()
+        if cursor.rowcount != 1:
+            raise KeyError(f"Unknown memory {record_id}")
+        row = self._db.execute("SELECT * FROM records WHERE id = ?", (record_id,)).fetchone()
+        return dict(row)
 
+    def rank(
+        self,
+        *,
+        user_id: str = LOCAL_USER,
+        query: str | None = None,
+        now: datetime | None = None,
+        limit: int | None = None,
+    ) -> list[dict]:
+        """Score this user's records. Highest score first. Does not mark a recall."""
+        moment = now or self.now()
+        ranked = []
+        for record in self._records_for_user(user_id):
+            created = parse_timestamp(record["created_at"])
+            recalled = parse_timestamp(record["last_recalled_at"]) if record.get("last_recalled_at") else None
+            parts = score_memory(
+                content=record["content"],
+                created_at=created,
+                last_recalled_at=recalled,
+                recall_count=int(record["recall_count"] or 0),
+                salience=float(record["salience"]),
+                now=moment,
+                query=query,
+                half_life_days=self.half_life_days,
+                protection=self.protection,
+                spacing_bonus=self.spacing_bonus,
+            )
+            ranked.append({**record, **parts})
+        ranked.sort(key=lambda item: (-item["score"], item["created_at"], item["id"]))
+        if limit is not None:
+            return ranked[:limit]
+        return ranked
+
+    def elapsed_context(self, user_id: str, *, now: datetime | None = None) -> str:
+        moment = now or self.now()
+        previous, future = self._interaction_bounds(user_id, moment)
+        return elapsed_line(previous, moment, self.timezone_name, future=future)
+
+    def export_jsonl(self) -> str:
         lines = []
         for record in self.list_records():
             if record["record_class"] != RECORD_CLASS:
                 raise RuntimeError("Refusing to export a non-memory record.")
             lines.append(json.dumps(record, ensure_ascii=False, sort_keys=True))
         return ("\n".join(lines) + "\n") if lines else ""
+
+    def _migrate(self) -> None:
+        """Add missing columns. Never delete rows."""
+        before = len(self.list_records()) if self._table_exists("records") else 0
+        session_columns = self._columns("sessions")
+        if "user_id" not in session_columns:
+            self._db.execute("ALTER TABLE sessions ADD COLUMN user_id TEXT NOT NULL DEFAULT 'local'")
+        record_columns = self._columns("records")
+        added_salience = "salience" not in record_columns
+        if "last_recalled_at" not in record_columns:
+            self._db.execute("ALTER TABLE records ADD COLUMN last_recalled_at TEXT")
+        if "recall_count" not in record_columns:
+            self._db.execute("ALTER TABLE records ADD COLUMN recall_count INTEGER NOT NULL DEFAULT 0")
+        if added_salience:
+            self._db.execute(
+                "ALTER TABLE records ADD COLUMN salience REAL NOT NULL DEFAULT 0.35"
+            )
+        migration_stamp = format_timestamp(self.now())
+        self._db.execute(
+            """
+            UPDATE records
+            SET created_at = ?
+            WHERE created_at IS NULL OR TRIM(created_at) = ''
+            """,
+            (migration_stamp,),
+        )
+        self._db.execute(
+            """
+            UPDATE records
+            SET last_recalled_at = created_at
+            WHERE last_recalled_at IS NULL OR TRIM(last_recalled_at) = ''
+            """
+        )
+        self._db.execute(
+            """
+            UPDATE records
+            SET recall_count = 0
+            WHERE recall_count IS NULL
+            """
+        )
+        if added_salience:
+            rows = self._db.execute("SELECT id, content FROM records").fetchall()
+            for row in rows:
+                self._db.execute(
+                    "UPDATE records SET salience = ? WHERE id = ?",
+                    (salience_for(row["content"] or ""), row["id"]),
+                )
+        after = len(self.list_records()) if self._table_exists("records") else 0
+        if after < before:
+            raise RuntimeError("Memory migration removed rows. That is not allowed.")
+
+    def _table_exists(self, name: str) -> bool:
+        row = self._db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+            (name,),
+        ).fetchone()
+        return row is not None
+
+    def _columns(self, table: str) -> set[str]:
+        return {row[1] for row in self._db.execute(f"PRAGMA table_info({table})")}
+
+    def _records_for_user(self, user_id: str) -> list[dict]:
+        rows = self._db.execute(
+            """
+            SELECT records.*
+            FROM records
+            LEFT JOIN sessions ON sessions.id = records.session_id
+            WHERE sessions.user_id = ?
+               OR (records.session_id IS NULL AND ? = ?)
+            ORDER BY records.rowid
+            """,
+            (user_id, user_id, LOCAL_USER),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def _interaction_bounds(self, user_id: str, now: datetime) -> tuple[datetime | None, datetime | None]:
+        rows = self._db.execute(
+            """
+            SELECT records.created_at
+            FROM records
+            JOIN sessions ON sessions.id = records.session_id
+            WHERE sessions.user_id = ? AND records.kind = 'message'
+            """,
+            (user_id,),
+        ).fetchall()
+        moment = as_utc(now)
+        previous: datetime | None = None
+        future: datetime | None = None
+        for row in rows:
+            raw = row["created_at"]
+            if not raw or not str(raw).strip():
+                continue
+            try:
+                stamp = parse_timestamp(str(raw))
+            except ValueError:
+                continue
+            if stamp <= moment and (previous is None or stamp > previous):
+                previous = stamp
+            elif stamp > moment and (future is None or stamp > future):
+                future = stamp
+        return previous, future

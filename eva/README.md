@@ -5,7 +5,7 @@ Local package added on branch `eva-recovery`. It does not replace the TRUE Syste
 Three things stay separate:
 
 - **Identity** is versioned prompt text under `eva/identity/texts/`, checked by sha256 in `catalog.json`. Labels are `RECOVERED`, `RECONSTRUCTED`, or `PROPOSED`.
-- **Memory** is a SQLite file of messages and notes. It is not model weights and it does not change a model.
+- **Memory** is a SQLite file of messages and notes. It is not model weights and it does not change a model. Retrieval can weight rows by age, salience, and recall. That math is in the repository file `TEMPORAL_MEMORY.md`. It is not an experience of time.
 - **Model weights** are not in this package. Loading a prompt or a memory file does not transfer Eva.
 
 The default identity is `proposed-runtime-v1`. The default provider is `mock`, which does not call an API.
