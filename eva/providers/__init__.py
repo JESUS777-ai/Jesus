@@ -2,6 +2,7 @@
 from .base import MissingCredentialError, ProviderResult, ToolCall
 from .mock import MockProvider
 from .openai import OpenAIProvider
+from .qwen import QwenProvider
 from .xai import XAIProvider
 
 __all__ = [
@@ -9,6 +10,7 @@ __all__ = [
     "MockProvider",
     "OpenAIProvider",
     "ProviderResult",
+    "QwenProvider",
     "ToolCall",
     "XAIProvider",
     "make_provider",
@@ -23,4 +25,6 @@ def make_provider(name: str):
         return XAIProvider()
     if key == "openai":
         return OpenAIProvider()
-    raise ValueError(f"Unknown provider '{name}'. Use mock, xai, or openai.")
+    if key == "qwen":
+        return QwenProvider()
+    raise ValueError(f"Unknown provider '{name}'. Use mock, xai, openai, or qwen.")
