@@ -12,11 +12,11 @@ from __future__ import annotations
 
 import json
 import os
-import sqlite3
 import uuid
 from datetime import datetime
 from pathlib import Path
 
+from ..db import connect, immediate
 from .place import DEFAULT_PLACE_BOOST, DEFAULT_PLACE_KIND_BOOST, PLACE_KINDS
 from .temporal import (
     DEFAULT_HALF_LIFE_DAYS,
@@ -80,8 +80,7 @@ class MemoryStore:
         self.place_kind_boost = _setting_float(
             place_kind_boost, "EVA_MEMORY_PLACE_KIND_BOOST", DEFAULT_PLACE_KIND_BOOST
         )
-        self._db = sqlite3.connect(self.path)
-        self._db.row_factory = sqlite3.Row
+        self._db = connect(self.path)
         self._db.executescript(
             """
             CREATE TABLE IF NOT EXISTS sessions (
@@ -114,8 +113,8 @@ class MemoryStore:
             );
             """
         )
-        self._migrate()
-        self._db.commit()
+        with immediate(self._db):
+            self._migrate()
 
     def close(self) -> None:
         self._db.close()
@@ -135,14 +134,14 @@ class MemoryStore:
         user_id: str = LOCAL_USER,
     ) -> str:
         session_id = uuid.uuid4().hex
-        self._db.execute(
-            """
-            INSERT INTO sessions (id, created_at, identity_version, provider, title, user_id)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (session_id, format_timestamp(self.now()), identity_version, provider, title, user_id or LOCAL_USER),
-        )
-        self._db.commit()
+        with immediate(self._db):
+            self._db.execute(
+                """
+                INSERT INTO sessions (id, created_at, identity_version, provider, title, user_id)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (session_id, format_timestamp(self.now()), identity_version, provider, title, user_id or LOCAL_USER),
+            )
         return session_id
 
     def get_session(self, session_id: str) -> dict:
@@ -177,32 +176,32 @@ class MemoryStore:
         if place_kind is not None and place_kind not in PLACE_KINDS:
             raise ValueError("place_kind must be home, outdoors, church, travel, or other")
         stored_place = " ".join(place.split()) if place and place.strip() else None
-        self._db.execute(
-            """
-            INSERT INTO records (
-                id, created_at, session_id, kind, role, content, source,
-                identity_version, record_class, last_recalled_at, recall_count, salience,
-                place, place_kind
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                record_id,
-                created,
-                session_id,
-                kind,
-                role,
-                content,
-                source,
-                identity_version,
-                RECORD_CLASS,
-                created,
-                0,
-                weight,
-                stored_place,
-                place_kind if stored_place else None,
-            ),
-        )
-        self._db.commit()
+        with immediate(self._db):
+            self._db.execute(
+                """
+                INSERT INTO records (
+                    id, created_at, session_id, kind, role, content, source,
+                    identity_version, record_class, last_recalled_at, recall_count, salience,
+                    place, place_kind
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    record_id,
+                    created,
+                    session_id,
+                    kind,
+                    role,
+                    content,
+                    source,
+                    identity_version,
+                    RECORD_CLASS,
+                    created,
+                    0,
+                    weight,
+                    stored_place,
+                    place_kind if stored_place else None,
+                ),
+            )
         return record_id
 
     def list_messages(self, session_id: str) -> list[dict]:
@@ -220,21 +219,34 @@ class MemoryStore:
         rows = self._db.execute("SELECT * FROM records ORDER BY rowid").fetchall()
         return [dict(row) for row in rows]
 
+    def count_records(self) -> int:
+        row = self._db.execute("SELECT COUNT(*) AS n FROM records").fetchone()
+        return int(row["n"])
+
+    def session_by_title(self, title: str) -> str | None:
+        row = self._db.execute(
+            "SELECT id FROM sessions WHERE title = ? ORDER BY rowid DESC LIMIT 1",
+            (title,),
+        ).fetchone()
+        if row is None:
+            return None
+        return str(row["id"])
+
     def mark_recalled(self, record_id: str, *, now: datetime | None = None) -> dict:
         """Restart this row's decay clock and add one to recall_count."""
         stamp = format_timestamp(now or self.now())
-        cursor = self._db.execute(
-            """
-            UPDATE records
-            SET last_recalled_at = ?, recall_count = recall_count + 1
-            WHERE id = ?
-            """,
-            (stamp, record_id),
-        )
-        self._db.commit()
-        if cursor.rowcount != 1:
-            raise KeyError(f"Unknown memory {record_id}")
-        row = self._db.execute("SELECT * FROM records WHERE id = ?", (record_id,)).fetchone()
+        with immediate(self._db):
+            cursor = self._db.execute(
+                """
+                UPDATE records
+                SET last_recalled_at = ?, recall_count = recall_count + 1
+                WHERE id = ?
+                """,
+                (stamp, record_id),
+            )
+            if cursor.rowcount != 1:
+                raise KeyError(f"Unknown memory {record_id}")
+            row = self._db.execute("SELECT * FROM records WHERE id = ?", (record_id,)).fetchone()
         return dict(row)
 
     def set_session_place(
@@ -249,17 +261,17 @@ class MemoryStore:
             raise ValueError("place_kind must be home, outdoors, church, travel, or other")
         if source not in {"stated", "explicit"}:
             raise ValueError("place source must be stated or explicit")
-        cursor = self._db.execute(
-            """
-            UPDATE sessions
-            SET current_place = ?, current_place_kind = ?, current_place_source = ?
-            WHERE id = ?
-            """,
-            (place, place_kind, source, session_id),
-        )
-        self._db.commit()
-        if cursor.rowcount != 1:
-            raise KeyError(f"Unknown session {session_id}")
+        with immediate(self._db):
+            cursor = self._db.execute(
+                """
+                UPDATE sessions
+                SET current_place = ?, current_place_kind = ?, current_place_source = ?
+                WHERE id = ?
+                """,
+                (place, place_kind, source, session_id),
+            )
+            if cursor.rowcount != 1:
+                raise KeyError(f"Unknown session {session_id}")
 
     def last_time_at_place(self, user_id: str, place: str, *, now: datetime | None = None) -> datetime | None:
         """Latest stored message at this label, at or before the clock. None if none."""

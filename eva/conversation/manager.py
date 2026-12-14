@@ -24,6 +24,12 @@ class TurnResult:
     identity_version: str
     provider: str
     error: str | None = None
+    embodied_frame: str = ""
+    step_index: int = 0
+    psi_abs: float = 0.0
+    omega: float = 0.0
+    silence_seconds: float | None = None
+    silence_measured: bool = False
 
 
 class ConversationManager:
@@ -69,19 +75,9 @@ class ConversationManager:
             raise ValueError("message is empty")
         session = self.memory.get_session(session_id)
         user_id = session.get("user_id") or LOCAL_USER
-        current_place = session.get("current_place")
-        current_kind = session.get("current_place_kind")
-        source = session.get("current_place_source")
-        if place is not None:
-            current_place, current_kind = resolve_explicit_place(place, place_kind)
-            source = "explicit"
-            self.memory.set_session_place(session_id, current_place, current_kind, source)
-        else:
-            stated = extract_stated_place(user_text)
-            if stated is not None:
-                current_place, current_kind = stated
-                source = "stated"
-                self.memory.set_session_place(session_id, current_place, current_kind, source)
+        current_place, current_kind, source = self.apply_place(
+            session_id, user_text, place, place_kind
+        )
         now = self.memory.now()
         clock_line = self.memory.elapsed_context(user_id, now=now)
         previous_conversation = self.memory.previous_interaction_at(user_id, now=now)
@@ -193,6 +189,12 @@ class ConversationManager:
                 identity_version=self.identity.id,
                 provider=self.provider.name,
                 error=exc.env_name,
+                embodied_frame=self_model,
+                step_index=dynamics_view.step_index,
+                psi_abs=dynamics_view.psi_abs,
+                omega=dynamics_view.omega,
+                silence_seconds=dynamics_view.dt_seconds if dynamics_view.silence_measured else None,
+                silence_measured=dynamics_view.silence_measured,
             )
         notes = []
         for call in result.tool_calls:
@@ -224,7 +226,37 @@ class ConversationManager:
             reply=reply,
             identity_version=self.identity.id,
             provider=self.provider.name,
+            embodied_frame=self_model,
+            step_index=dynamics_view.step_index,
+            psi_abs=dynamics_view.psi_abs,
+            omega=dynamics_view.omega,
+            silence_seconds=dynamics_view.dt_seconds if dynamics_view.silence_measured else None,
+            silence_measured=dynamics_view.silence_measured,
         )
+
+    def apply_place(
+        self,
+        session_id: str,
+        user_text: str,
+        place: str | None,
+        place_kind: str | None,
+    ) -> tuple[str | None, str | None, str | None]:
+        """Keep a place only when this turn passes one in or the text states one."""
+        session = self.memory.get_session(session_id)
+        current_place = session.get("current_place")
+        current_kind = session.get("current_place_kind")
+        source = session.get("current_place_source")
+        if place is not None:
+            current_place, current_kind = resolve_explicit_place(place, place_kind)
+            source = "explicit"
+            self.memory.set_session_place(session_id, current_place, current_kind, source)
+        else:
+            stated = extract_stated_place(user_text)
+            if stated is not None:
+                current_place, current_kind = stated
+                source = "stated"
+                self.memory.set_session_place(session_id, current_place, current_kind, source)
+        return current_place, current_kind, source
 
     def _dynamics_signals(
         self,

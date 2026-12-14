@@ -16,11 +16,11 @@ from __future__ import annotations
 import json
 import math
 import os
-import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ..db import connect, immediate
 from ..memory.temporal import as_utc, format_timestamp, parse_timestamp
 from .reconstructed import (
     blank_aux,
@@ -493,8 +493,7 @@ class DynamicsStore:
         self.path = Path(path)
         self.mode = resolve_mode(mode)
         self.reconstructed = reconstructed_enabled(reconstructed)
-        self._db = sqlite3.connect(self.path)
-        self._db.row_factory = sqlite3.Row
+        self._db = connect(self.path)
         self._db.execute(
             """
             CREATE TABLE IF NOT EXISTS dynamics_state (
@@ -527,9 +526,8 @@ class DynamicsStore:
             self._db.execute("ALTER TABLE dynamics_state ADD COLUMN last_step_at TEXT")
         row = self._db.execute("SELECT id FROM dynamics_state WHERE id = 1").fetchone()
         if row is None:
-            initial = _initial()
-            self._write(initial)
-        self._db.commit()
+            with immediate(self._db):
+                self._write(_initial())
 
     def close(self) -> None:
         self._db.close()
@@ -549,18 +547,18 @@ class DynamicsStore:
         # A heartbeat that calls advance() with no clock still moves last_step_at
         # forward, so the next call can measure the gap.
         moment = now if now is not None else datetime.now(timezone.utc)
-        state = advance_numbers(
-            self.read(),
-            self.mode,
-            reconstructed=self.reconstructed,
-            signals=signals,
-            now=moment,
-        )
-        for key in ("psi_real", "psi_imag", "capacity", "omega", "epsilon"):
-            if not math.isfinite(float(state[key])):
-                raise RuntimeError("Dynamics step produced a non-finite value")
-        self._write(state)
-        self._db.commit()
+        with immediate(self._db):
+            state = advance_numbers(
+                self.read(),
+                self.mode,
+                reconstructed=self.reconstructed,
+                signals=signals,
+                now=moment,
+            )
+            for key in ("psi_real", "psi_imag", "capacity", "omega", "epsilon"):
+                if not math.isfinite(float(state[key])):
+                    raise RuntimeError("Dynamics step produced a non-finite value")
+            self._write(state)
         return _view(state)
 
     def _write(self, state: dict) -> None:
