@@ -4,6 +4,32 @@ Eva's Python runtime keeps a SQLite file: messages, the dynamics row, and the au
 
 Nothing in this change is deployed, and nothing is exposed on a public address until Megan chooses that.
 
+## Local Qwen setup
+
+When Qwen is running locally, run Eva's Python runtime on the **same computer** as the Qwen inference server. The defaults in the recovery branch are:
+
+- Model alias: `Qwen/Qwen2.5-32B-Instruct`
+- OpenAI-compatible base URL: `http://127.0.0.1:8000/v1`
+- Chat endpoint: `http://127.0.0.1:8000/v1/chat/completions`
+
+Start your local inference server first and set `QWEN_MODEL` to the exact model alias it serves. vLLM commonly uses port 8000; Ollama and LM Studio use different ports and may expose different model names. Override `QWEN_BASE_URL` and `QWEN_MODEL` to match the server actually running.
+
+Then, in the same terminal/session where Eva runs:
+
+```bash
+export EVA_PROVIDER=qwen
+export QWEN_MODEL=Qwen/Qwen2.5-32B-Instruct
+export QWEN_BASE_URL=http://127.0.0.1:8000/v1
+# Set QWEN_API_KEY only if the local server requires bearer authentication.
+python -m eva serve --dev --data-dir ./eva-live-data --host 127.0.0.1 --port 8765
+```
+
+`--dev` is appropriate here only because Eva is bound to loopback (`127.0.0.1`). Check `http://127.0.0.1:8765/health`; the first chat request tests the Qwen connection.
+
+**Networking rule:** `127.0.0.1` means the machine/container running Eva. If Eva runs on Railway, its localhost is Railway—not your laptop. A local Qwen process on your laptop cannot be reached by Railway via localhost. Keep both processes on the same machine or deliberately configure a private, authenticated network path. Do not expose an unauthenticated inference server to the public internet.
+
+A Vercel-hosted website also cannot use its server-side localhost to reach a model on your laptop. For an entirely local setup, run the Eva UI/proxy and Python runtime locally too. For a remote website, the runtime and model must be reachable from the remote host through a secured connection.
+
 ## Where the runtime can live
 
 - The Linux box that already runs the Grok Bot, with the code at `/workspace/eva-live` and the data directory at `/workspace/eva-live-data`. Bind `127.0.0.1` and, only if the website must reach it, open a tunnel from that loopback port. The token stays on the two servers.
