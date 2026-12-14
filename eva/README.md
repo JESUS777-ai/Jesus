@@ -1,14 +1,39 @@
 # PSISHIFT Eva recovery runtime
 
-Local package added on branch `eva-recovery`. It does not replace the TRUE System app or the Eva→Grok service. Those files are unchanged.
+This package keeps Eva's identity, memory, runtime dynamics, and model provider separate.
 
-Three things stay separate:
+- **Identity** is versioned prompt text under `eva/identity/texts/`, checked by SHA-256 in `catalog.json`. Labels are `RECOVERED`, `RECONSTRUCTED`, or `PROPOSED`.
+- **Memory** is a SQLite database of messages and notes. It is not model weights and does not modify a model.
+- **Dynamics** are classical software calculations, not quantum hardware or evidence of consciousness.
+- **Model provider** supplies language generation. The provider can be changed without replacing Eva's identity or memory.
+- **Model weights** are not included in this source package. A provider setting does not claim that a fine-tuned checkpoint has been recovered.
 
-- **Identity** is versioned prompt text under `eva/identity/texts/`, checked by sha256 in `catalog.json`. Labels are `RECOVERED`, `RECONSTRUCTED`, or `PROPOSED`.
-- **Memory** is a SQLite file of messages and notes. It is not model weights and it does not change a model. Retrieval can weight rows by age, salience, and recall, and by a place label the user stated. A separate classical step, `EVA_MODEL_DYNAMICS=nonlinear` or `linear`, follows the discrete updates in the Middleton 2026 Zenodo papers and is not a quantum device. The self-model paragraph is only the clock plus those stated places. See `TEMPORAL_MEMORY.md`, `SPATIAL_MEMORY.md`, `NONLINEAR_MODEL.md`, `TIME_AWARE_DYNAMICS.md`, `EMBODIED_SELF.md`, `RUNTIME_BRIDGE.md`, and `docs/HEARING_COUPLING.md`.
-- **Model weights** are not in this package. Loading a prompt or a memory file does not transfer Eva.
+The default identity is `proposed-runtime-v1`. The default provider is `mock`, which performs no network requests.
 
-The default identity is `proposed-runtime-v1`. The default provider is `mock`, which does not call an API.
+## Providers
+
+Supported provider names are `mock`, `qwen`, `xai`, and `openai`.
+
+### Local Qwen2.5 32B Instruct
+
+The Qwen provider defaults to a local OpenAI-compatible endpoint:
+
+- `EVA_PROVIDER=qwen`
+- `QWEN_MODEL=Qwen/Qwen2.5-32B-Instruct`
+- `QWEN_BASE_URL=http://127.0.0.1:8000/v1`
+
+This default URL matches a common vLLM-style server. Override it for your actual local server:
+- vLLM commonly exposes `http://127.0.0.1:8000/v1`
+- Ollama's OpenAI-compatible API commonly exposes `http://127.0.0.1:11434/v1`
+- LM Studio commonly exposes `http://127.0.0.1:1234/v1`
+
+Set `QWEN_MODEL` to the exact model name/alias your server reports. `QWEN_API_KEY` is optional for local servers that do not require bearer authentication. The adapter appends `/chat/completions` unless the full path is already present.
+
+**Networking note:** `127.0.0.1` is local to the process/container running Eva. If Eva runs on Railway or another remote host, the Qwen server must be reachable from that host through a private network or secured endpoint; your laptop's localhost will not work from Railway. Do not expose an unauthenticated inference server to the public internet.
+
+The Qwen adapter sends configured system instructions and conversation messages. Eva's local tool hooks remain local and are not forwarded as provider tools. Never commit API keys or put them in browser code.
+
+## Run
 
 ```bash
 python -m eva --list-identities
@@ -16,6 +41,4 @@ python -m eva --once "hello"
 python -m pytest eva/tests -v
 ```
 
-Provider names are `mock`, `xai`, and `openai`. `xai` reads `XAI_API_KEY` and `openai` reads `OPENAI_API_KEY`. If the variable is missing, the call stops before any network request. See `eva/.env.example` for names only.
-
-How the existing Coordinator route, the Grok client, and the MCP server relate to this package is in `eva/compat/CONNECTING.md`. No live connection to Vercel, Railway, xAI, OpenAI, or X was opened by this recovery.
+See `eva/.env.example` for environment variable names. This package does not load that example file automatically.

@@ -84,7 +84,7 @@ export async function POST(request: NextRequest) {
   const secrets = [
     process.env.EVA_RUNTIME_TOKEN || "",
     process.env.OPENAI_API_KEY || "",
-    process.env.XAI_API_KEY || "",
+    process.env.XAI_API_KEY || "",\n    process.env.QWEN_API_KEY || "",
     passphrase,
   ];
   const payload = clientPayload(parsed, secrets);
