@@ -47,14 +47,16 @@ relevance = 1
 relevance = (query words also found in the text) / (query words)
     when a query is given
 
-score = relevance * time_weight
+score = relevance * time_weight * spatial_weight
 ```
+
+`spatial_weight` is 1 when no current place has been stated, so the score is the time score in that case. Place labels are words the user said. See `SPATIAL_MEMORY.md`.
 
 Defaults: `half_life_days` 30, `protection` 0.9, `spacing_bonus` 0.25.
 
 Salience 0 keeps the 30-day half-life, so the weight is one half after 30 days. Salience 1 uses `1 - 0.9 = 0.1`, so the half-life becomes 300 days before the spacing term. The `0.99` cap keeps the denominator at least 0.01. One effective half-life always multiplies the weight by one half. That is the same as `exp(-ln(2) * age_days / effective_half_life_days)`.
 
-There is no separate relevance index in this package. With no query, relevance is 1 and the score is only the time weight.
+There is no separate relevance index in this package. With no query, relevance is 1. With no current place, spatial weight is 1, and the score is the time weight.
 
 Recalling a row sets `last_recalled_at` to the process clock and adds 1 to `recall_count`. The decay clock restarts, and the half-life grows a little because of `ln(1 + recall_count)`. The live transcript of the current session is not a recall. A recall is recorded only when a row from another session is quoted in the memory context.
 

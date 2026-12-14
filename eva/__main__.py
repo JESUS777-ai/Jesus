@@ -22,6 +22,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--identity", default=os.environ.get("EVA_IDENTITY_VERSION") or None)
     parser.add_argument("--export", default=None, help="Write a backup bundle to this directory")
     parser.add_argument("--list-identities", action="store_true")
+    parser.add_argument(
+        "--place",
+        default=None,
+        help="Explicit place label for this turn. Not looked up from a network or device.",
+    )
+    parser.add_argument(
+        "--place-kind",
+        default=None,
+        choices=["home", "outdoors", "church", "travel", "other"],
+        help="Optional kind for --place. If omitted, a few words in the label choose it.",
+    )
     args = parser.parse_args(argv)
 
     if args.list_identities:
@@ -41,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     if args.once:
         session_id = manager.start()
-        result = manager.turn(session_id, args.once)
+        result = manager.turn(session_id, args.once, place=args.place, place_kind=args.place_kind)
         print(result.reply)
         if not result.ok:
             return 2

@@ -17,6 +17,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
+from .place import DEFAULT_PLACE_BOOST, DEFAULT_PLACE_KIND_BOOST, PLACE_KINDS
 from .temporal import (
     DEFAULT_HALF_LIFE_DAYS,
     DEFAULT_SALIENCE,
@@ -65,6 +66,8 @@ class MemoryStore:
         protection: float | None = None,
         spacing_bonus: float | None = None,
         timezone_name: str | None = None,
+        place_boost: float | None = None,
+        place_kind_boost: float | None = None,
     ) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -73,6 +76,10 @@ class MemoryStore:
         self.protection = _setting_float(protection, "EVA_MEMORY_SALIENCE_PROTECTION", DEFAULT_SALIENCE_PROTECTION)
         self.spacing_bonus = _setting_float(spacing_bonus, "EVA_MEMORY_SPACING_BONUS", DEFAULT_SPACING_BONUS)
         self.timezone_name = _setting_text(timezone_name, "EVA_TIMEZONE", DEFAULT_TIMEZONE)
+        self.place_boost = _setting_float(place_boost, "EVA_MEMORY_PLACE_BOOST", DEFAULT_PLACE_BOOST)
+        self.place_kind_boost = _setting_float(
+            place_kind_boost, "EVA_MEMORY_PLACE_KIND_BOOST", DEFAULT_PLACE_KIND_BOOST
+        )
         self._db = sqlite3.connect(self.path)
         self._db.row_factory = sqlite3.Row
         self._db.executescript(
@@ -83,7 +90,10 @@ class MemoryStore:
                 identity_version TEXT NOT NULL,
                 provider TEXT NOT NULL,
                 title TEXT NOT NULL DEFAULT '',
-                user_id TEXT NOT NULL DEFAULT 'local'
+                user_id TEXT NOT NULL DEFAULT 'local',
+                current_place TEXT,
+                current_place_kind TEXT,
+                current_place_source TEXT
             );
             CREATE TABLE IF NOT EXISTS records (
                 id TEXT PRIMARY KEY,
@@ -98,7 +108,9 @@ class MemoryStore:
                     CHECK (record_class = 'memory'),
                 last_recalled_at TEXT,
                 recall_count INTEGER NOT NULL DEFAULT 0,
-                salience REAL NOT NULL DEFAULT 0.35
+                salience REAL NOT NULL DEFAULT 0.35,
+                place TEXT,
+                place_kind TEXT
             );
             """
         )
@@ -150,6 +162,8 @@ class MemoryStore:
         identity_version: str | None = None,
         record_class: str = RECORD_CLASS,
         salience: float | None = None,
+        place: str | None = None,
+        place_kind: str | None = None,
     ) -> str:
         if record_class != RECORD_CLASS:
             raise ValueError(
@@ -160,12 +174,16 @@ class MemoryStore:
         record_id = uuid.uuid4().hex
         created = format_timestamp(self.now())
         weight = resolve_salience(content, salience)
+        if place_kind is not None and place_kind not in PLACE_KINDS:
+            raise ValueError("place_kind must be home, outdoors, church, travel, or other")
+        stored_place = " ".join(place.split()) if place and place.strip() else None
         self._db.execute(
             """
             INSERT INTO records (
                 id, created_at, session_id, kind, role, content, source,
-                identity_version, record_class, last_recalled_at, recall_count, salience
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                identity_version, record_class, last_recalled_at, recall_count, salience,
+                place, place_kind
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 record_id,
@@ -180,6 +198,8 @@ class MemoryStore:
                 created,
                 0,
                 weight,
+                stored_place,
+                place_kind if stored_place else None,
             ),
         )
         self._db.commit()
@@ -217,6 +237,59 @@ class MemoryStore:
         row = self._db.execute("SELECT * FROM records WHERE id = ?", (record_id,)).fetchone()
         return dict(row)
 
+    def set_session_place(
+        self,
+        session_id: str,
+        place: str,
+        place_kind: str,
+        source: str,
+    ) -> None:
+        """Remember a place the user stated or passed in. Does not look anything up."""
+        if place_kind not in PLACE_KINDS:
+            raise ValueError("place_kind must be home, outdoors, church, travel, or other")
+        if source not in {"stated", "explicit"}:
+            raise ValueError("place source must be stated or explicit")
+        cursor = self._db.execute(
+            """
+            UPDATE sessions
+            SET current_place = ?, current_place_kind = ?, current_place_source = ?
+            WHERE id = ?
+            """,
+            (place, place_kind, source, session_id),
+        )
+        self._db.commit()
+        if cursor.rowcount != 1:
+            raise KeyError(f"Unknown session {session_id}")
+
+    def last_time_at_place(self, user_id: str, place: str, *, now: datetime | None = None) -> datetime | None:
+        """Latest stored message at this label, at or before the clock. None if none."""
+        from .place import normalize_place
+
+        moment = as_utc(now or self.now())
+        target = normalize_place(place)
+        if not target:
+            return None
+        latest: datetime | None = None
+        rows = self._db.execute(
+            """
+            SELECT records.created_at, records.place
+            FROM records
+            JOIN sessions ON sessions.id = records.session_id
+            WHERE sessions.user_id = ? AND records.kind = 'message' AND records.place IS NOT NULL
+            """,
+            (user_id,),
+        ).fetchall()
+        for row in rows:
+            if normalize_place(str(row["place"])) != target:
+                continue
+            try:
+                stamp = parse_timestamp(str(row["created_at"]))
+            except ValueError:
+                continue
+            if stamp <= moment and (latest is None or stamp > latest):
+                latest = stamp
+        return latest
+
     def rank(
         self,
         *,
@@ -224,6 +297,8 @@ class MemoryStore:
         query: str | None = None,
         now: datetime | None = None,
         limit: int | None = None,
+        current_place: str | None = None,
+        current_place_kind: str | None = None,
     ) -> list[dict]:
         """Score this user's records. Highest score first. Does not mark a recall."""
         moment = now or self.now()
@@ -242,6 +317,12 @@ class MemoryStore:
                 half_life_days=self.half_life_days,
                 protection=self.protection,
                 spacing_bonus=self.spacing_bonus,
+                memory_place=record.get("place"),
+                memory_place_kind=record.get("place_kind"),
+                current_place=current_place,
+                current_place_kind=current_place_kind,
+                place_boost=self.place_boost,
+                place_kind_boost=self.place_kind_boost,
             )
             ranked.append({**record, **parts})
         ranked.sort(key=lambda item: (-item["score"], item["created_at"], item["id"]))
@@ -268,6 +349,12 @@ class MemoryStore:
         session_columns = self._columns("sessions")
         if "user_id" not in session_columns:
             self._db.execute("ALTER TABLE sessions ADD COLUMN user_id TEXT NOT NULL DEFAULT 'local'")
+        if "current_place" not in session_columns:
+            self._db.execute("ALTER TABLE sessions ADD COLUMN current_place TEXT")
+        if "current_place_kind" not in session_columns:
+            self._db.execute("ALTER TABLE sessions ADD COLUMN current_place_kind TEXT")
+        if "current_place_source" not in session_columns:
+            self._db.execute("ALTER TABLE sessions ADD COLUMN current_place_source TEXT")
         record_columns = self._columns("records")
         added_salience = "salience" not in record_columns
         if "last_recalled_at" not in record_columns:
@@ -278,6 +365,10 @@ class MemoryStore:
             self._db.execute(
                 "ALTER TABLE records ADD COLUMN salience REAL NOT NULL DEFAULT 0.35"
             )
+        if "place" not in record_columns:
+            self._db.execute("ALTER TABLE records ADD COLUMN place TEXT")
+        if "place_kind" not in record_columns:
+            self._db.execute("ALTER TABLE records ADD COLUMN place_kind TEXT")
         migration_stamp = format_timestamp(self.now())
         self._db.execute(
             """
