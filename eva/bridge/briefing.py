@@ -9,6 +9,7 @@ import math
 from pathlib import Path
 
 from ..conversation.manager import ConversationManager
+from ..dynamics.hearing import hearing_enabled
 from ..embodiment import embodied_frame
 from ..memory.place import extract_stated_place, resolve_explicit_place
 from ..memory.store import LOCAL_USER
@@ -175,17 +176,37 @@ def remember(
     content: str,
     place: str | None = None,
     place_kind: str | None = None,
+    heard_p: float | None = None,
+    heard_phi: float | None = None,
+    no_place: bool = False,
 ) -> dict:
-    """Save one turn. Salience comes from the stored text. No provider call."""
+    """Save one turn. Salience comes from the stored text. No provider call.
+
+    A heard clip can pass loudness and pitch class. The inner-state ripple runs
+    only when EVA_HEARING_COUPLING is on and the clip is not silent. --no-place
+    stores the row with no place, even if the session already has one.
+    """
     if role not in {"user", "assistant"}:
         raise ValueError("role must be user or assistant")
     if not isinstance(content, str) or not content.strip():
         raise ValueError("content is empty")
+    if no_place and place is not None:
+        raise ValueError("pass either a place or no place, not both")
+    if (heard_p is None) != (heard_phi is None):
+        raise ValueError("heard pressure and phase are set together")
+    if heard_p is not None:
+        if not math.isfinite(heard_p) or not 0.0 <= float(heard_p) <= 1.0:
+            raise ValueError("heard pressure p must be between 0 and 1")
+        if not math.isfinite(heard_phi):
+            raise ValueError("heard phase must be a finite number of radians")
     manager = _open(data_dir)
     try:
         session_id = bridge_session(manager)
         session = manager.memory.get_session(session_id)
-        if place is not None:
+        if no_place:
+            current_place = None
+            current_kind = None
+        elif place is not None:
             current_place, current_kind = resolve_explicit_place(place, place_kind)
             manager.memory.set_session_place(session_id, current_place, current_kind, "explicit")
         else:
@@ -207,22 +228,35 @@ def remember(
             place_kind=current_kind,
         )
         stored = next(row for row in manager.memory.list_records() if row["id"] == record_id)
-        manager.audit.append(
-            "remember",
-            {
-                "role": role,
-                "record_id": record_id,
-                "place": current_place or "",
-                "session_id": session_id,
-            },
-        )
+        fields = {
+            "role": role,
+            "record_id": record_id,
+            "place": current_place or "",
+            "session_id": session_id,
+        }
+        if heard_p is not None:
+            fields["heard_p"] = float(heard_p)
+            fields["heard_phi"] = float(heard_phi)
+        manager.audit.append("remember", fields)
         manager._advance()
+        hearing_applied = False
+        psi_abs = None
+        if heard_p is not None and float(heard_p) > 0.0 and hearing_enabled():
+            view = manager.dynamics.advance(
+                signals={"heard": {"p": float(heard_p), "phi": float(heard_phi)}, "user_present": True}
+            )
+            hearing_applied = True
+            psi_abs = view.psi_abs
         return {
             "ok": True,
             "record_id": record_id,
             "role": role,
             "place": current_place,
             "salience": stored["salience"],
+            "heard_p": None if heard_p is None else float(heard_p),
+            "heard_phi": None if heard_phi is None else float(heard_phi),
+            "hearing_applied": hearing_applied,
+            "psi_abs": psi_abs,
         }
     finally:
         _close(manager)
