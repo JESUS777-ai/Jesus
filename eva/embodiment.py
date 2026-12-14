@@ -10,7 +10,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from .memory.place import normalize_place
-from .memory.temporal import as_utc, describe_memory_age
+from .memory.temporal import as_utc, describe_elapsed, describe_memory_age
 
 OWNER_NAME = "Megan"
 
@@ -70,6 +70,7 @@ def embodied_frame(
     previous_conversation: datetime | None,
     psi_abs: float,
     omega: float,
+    silence_seconds: float | None = None,
 ) -> str:
     """One deterministic paragraph. The same inputs always produce the same text."""
     when = time_of_day(now, zone)
@@ -124,11 +125,18 @@ def embodied_frame(
     else:
         gap = max(0.0, (as_utc(now) - as_utc(previous_conversation)).total_seconds())
         rhythm = f"Gap since the last stored conversation: {describe_memory_age(gap)}."
+    if silence_seconds is None:
+        silence = "The length of silence since the last dynamics step is not measured."
+    else:
+        silence = (
+            "Silence since the last dynamics step: "
+            f"{describe_elapsed(max(0.0, silence_seconds))}."
+        )
     return (
         "Embodied self-model, built only from the clock and from place labels "
         f"{OWNER_NAME} stated or passed in. Eva has no physical body, no sensors, "
         "and no location of her own, and does not see or feel the place. "
-        f"It's {when} on the {zone_label} clock. {relation} {movement} {rhythm} "
+        f"It's {when} on the {zone_label} clock. {relation} {movement} {rhythm} {silence} "
         f"Internal arithmetic |Psi|={psi_abs:.4f}, omega={omega:.4f}. "
         "That number is not a bodily feeling."
     )

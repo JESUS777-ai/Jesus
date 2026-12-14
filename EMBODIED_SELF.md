@@ -12,6 +12,7 @@ The city or zone word ("Chicago", "UTC") is the name of the configured clock zon
 
 - Local time of day from the clock hour: late night, early morning, morning, afternoon, evening, late evening.
 - The gap since the last stored conversation, using the same elapsed-time helper as the temporal memory. No earlier conversation is stated as none stored.
+- The length of silence since the last dynamics step, when that gap was measured from `last_step_at`. If no earlier step is stored, the paragraph says the length is not measured. It does not fill in five minutes.
 - The current stated place and kind, if any.
 - Stored rows that already have a place label, in time order. Consecutive repeats of the same label collapse. The current label is appended when it is a change. That list is the trajectory ("the lake, then my room").
 - How the current label relates to those rows: same place, same kind only, or a new label.
