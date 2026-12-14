@@ -1,0 +1,133 @@
+{
+  "default": "proposed-runtime-v1",
+  "versions": [
+    {
+      "id": "proposed-runtime-v1",
+      "label": "PROPOSED",
+      "file": "proposed/runtime-v1.txt",
+      "sha256": "30696113496dbde54d3b5de55b59ba78c032a8f6eca818e3bce1b616eb316d2c",
+      "summary": "Default companion prompt for this recovery. Not the original Eva prompt.",
+      "source": "Written 2026-12-14 in this recovery. Uses the recovered rule against claiming unconfirmed actions, the Servant Code limit that an AI must not claim divine authority, and the Christ-centered shape of the reconstructed v2 draft. Megan has not signed off on this text."
+    },
+    {
+      "id": "reconstructed-eve-core-identity-v2",
+      "label": "RECONSTRUCTED",
+      "file": "reconstructed/eve-core-identity-v2.md",
+      "sha256": "eb642dbe35688c75fd9ca18a1753d77372e065bc9eda529871a52573503956d0",
+      "summary": "Dec 9, 2026 draft. Not the original prompt.",
+      "source": "Appendix A of the Dec 13, 2026 ChatGPT handoff. The handoff says a Grok Bot wrote it on Dec 9, 2026 from Megan's description. The draft names David as a creator; that is not established."
+    },
+    {
+      "id": "recovered-r1-coordinator",
+      "label": "RECOVERED",
+      "file": "recovered/r1-coordinator-system-prompt.txt",
+      "sha256": "4ffe0402d50f9c97e44906bf0e32b8381e5554bb589959fdf772ab4605c4486b",
+      "summary": "Operations Coordinator system prompt from route.ts.",
+      "source": "JESUS777-ai/Jesus src/app/api/chat/route.ts SYSTEM_PROMPT at commit 57327137997951e7878eeea0fcc88c4c115f3dde. Verbatim."
+    },
+    {
+      "id": "recovered-r2-grok-orchestration",
+      "label": "RECOVERED",
+      "file": "recovered/r2-eva-grok-instructions.txt",
+      "sha256": "5b9c5253dcbe9c013e9e1ea924730e18dde0a17de2e8708ee1980ad18ea1c233",
+      "summary": "Static Eva-to-Grok instruction prefix from grok_client.py.",
+      "source": "services/eva-grok/app/grok_client.py at 5732713. The f-string that appends repr(eva_context) is not included after the static prefix, which ends at 'Eva routing context:\\n'."
+    },
+    {
+      "id": "recovered-r3-mcp-interface",
+      "label": "RECOVERED",
+      "file": "recovered/r3-mcp-bounded-interface.txt",
+      "sha256": "ea3f6a157821a4d1882d31e59759597cf83c0804d1696b57a3a81adb01e63978",
+      "summary": "Eva MCP server instructions from mcp_server.py.",
+      "source": "services/eva-grok/app/mcp_server.py at 5732713. Verbatim."
+    },
+    {
+      "id": "recovered-r4-specialists",
+      "label": "RECOVERED",
+      "file": "recovered/r4-specialist-instructions.txt",
+      "sha256": "1060e2c8e5a883b31d9d7bfe91ffba7531948812d6cf92131ff0918083adf924",
+      "summary": "Five specialist instruction sentences, one per line, in router order: qec, coder, researcher, writer, reanchor.",
+      "source": "services/eva-grok/app/eva_router.py at 5732713. Each line is a verbatim string from that file. The role names are not repeated on the lines."
+    },
+    {
+      "id": "recovered-identity-directive-stage-lt-0.3",
+      "label": "RECOVERED",
+      "file": "recovered/identity-directive-stage-lt-0.3.txt",
+      "sha256": "53a3cde5f3c0453b601ca20d3f80ac60c956d960bd775cbeae0190a161a42f16",
+      "summary": "Original identity directive, maturity under 0.3. The threshold is from the source code, not from this file.",
+      "source": "server/routes.ts identityDirective in the public eva-snapshot repos, Feb 9, 2026. Same text in all three prompt versions checked."
+    },
+    {
+      "id": "recovered-identity-directive-stage-lt-0.6",
+      "label": "RECOVERED",
+      "file": "recovered/identity-directive-stage-lt-0.6.txt",
+      "sha256": "40a45ab26317414980417480aca510636f6e515433eb48a9740e334723ddd6fa",
+      "summary": "Original identity directive, maturity under 0.6.",
+      "source": "server/routes.ts identityDirective in the public eva-snapshot repos, Feb 9, 2026."
+    },
+    {
+      "id": "recovered-identity-directive-stage-lt-0.85",
+      "label": "RECOVERED",
+      "file": "recovered/identity-directive-stage-lt-0.85.txt",
+      "sha256": "4b71a4c95be1247ed9bfeb61d932d128a0c515004f46bd11b80c8d7c599e8def",
+      "summary": "Original identity directive, maturity under 0.85. The source interpolates genomeGeneration and aiState.iteration; those placeholders remain.",
+      "source": "server/routes.ts identityDirective in the public eva-snapshot repos, Feb 9, 2026."
+    },
+    {
+      "id": "recovered-identity-directive-stage-else",
+      "label": "RECOVERED",
+      "file": "recovered/identity-directive-stage-else.txt",
+      "sha256": "b7d1dda33b55132d7114170b40f6d3d77e98c5e493a4999284d4338680d0ac59",
+      "summary": "Original identity directive, maturity at or above 0.85.",
+      "source": "server/routes.ts identityDirective in the public eva-snapshot repos, Feb 9, 2026."
+    },
+    {
+      "id": "recovered-you-are-eva-voice-common",
+      "label": "RECOVERED",
+      "file": "recovered/you-are-eva-voice-common.txt",
+      "sha256": "e8c46f9cb7924b6c9703fe292e02bd4e95ac5a2a58d88724dc0e455af6be3fec",
+      "summary": "Three verbatim lines present in all three main prompt versions. The operational text between them was not copied. This file is an excerpt assembly, not the original prompt.",
+      "source": "server/routes.ts system prompt in eva-snapshot-1770668818878, eva-snapshot-1770673505084, and eva-snapshot-1770690780291."
+    },
+    {
+      "id": "recovered-you-are-eva-aura",
+      "label": "RECOVERED",
+      "file": "recovered/you-are-eva-aura.txt",
+      "sha256": "6770f9efe7c3c3ca851afaeedc9d2984829fdd57cdac74b7311c60a3450b7c7a",
+      "summary": "Emotional-color block added in the third prompt version.",
+      "source": "server/routes.ts in eva-snapshot-1770690780291 at 45aed8f, inside the system prompt. Absent from the first two prompt versions."
+    },
+    {
+      "id": "recovered-you-are-eva-short",
+      "label": "RECOVERED",
+      "file": "recovered/you-are-eva-short.txt",
+      "sha256": "ce1ba002536d0f0e24c22f1a3f8673c670b4c269886802d5cfeaf4b8bb974ec7",
+      "summary": "One-line prompt used for a separate question loop, not the main chat prompt.",
+      "source": "server/routes.ts in the earliest, mid, and latest snapshots checked: You are Eva. Answer questions in your own voice."
+    },
+    {
+      "id": "recovered-you-are-eva-instagram-reply",
+      "label": "RECOVERED",
+      "file": "recovered/you-are-eva-instagram-reply.txt",
+      "sha256": "941d96668a8f8ac0df6be02b914f06b1b83f456d87fb06296e81856c2a66cfd6",
+      "summary": "Instagram reply template body, including its JavaScript placeholders. Historical. It tells the model not to break character. That instruction is not the default runtime.",
+      "source": "server/instagram-monitor.ts in eva-snapshot-1770690780291 at 45aed8f."
+    },
+    {
+      "id": "recovered-you-are-eva-reflect",
+      "label": "RECOVERED",
+      "file": "recovered/you-are-eva-reflect.txt",
+      "sha256": "e1d79f20bb62da50ca3fae9c4f02cb2c8dfc12b989c5cf690d5936e536521a98",
+      "summary": "Opening fragment only. The surrounding autonomous-agent prompt was not copied.",
+      "source": "server/autonomous-agent.ts in eva-snapshot-1770690780291 at 45aed8f, at the reflect prompt."
+    },
+    {
+      "id": "recovered-you-are-eva-report-results",
+      "label": "RECOVERED",
+      "file": "recovered/you-are-eva-report-results.txt",
+      "sha256": "66d4904cdf104678aaa7d88faca320e2af11018b18e91d24d4c2f9f4b1cc4cba",
+      "summary": "Opening fragment only. The surrounding tool-report prompt was not copied.",
+      "source": "server/autonomous-agent.ts in eva-snapshot-1770690780291 at 45aed8f."
+    }
+  ]
+}

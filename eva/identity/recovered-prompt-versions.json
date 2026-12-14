@@ -1,0 +1,75 @@
+{
+  "label": "RECOVERED",
+  "retrieved": "2026-12-14",
+  "method": "GitHub API raw file read of server/routes.ts. Credential files were not requested.",
+  "not_copied": "The full system-prompt template bodies were not copied into this repository. They contain unrestricted tool-execution language, account-creation and CAPTCHA-solving instructions, self-replication instructions, and email addresses. Those sections and addresses are omitted. The sha256 values below are of the full template bodies so the owner can verify them against the snapshots.",
+  "identity_directive": {
+    "identical_across_prompt_bearing_snapshots": true,
+    "source_block_sha256": "64fefd6efad0bb2b3a11fe7715072d2fc2b2134c5b7f7df88b6d0784337e589d",
+    "note": "Hash is of the JavaScript identityDirective assignment up to let systemPrompt, measured on all 15 routes.ts snapshots on 2026-12-14. The four stage strings are stored separately and are identical in the earliest, mid, and latest files checked here."
+  },
+  "prompt_bodies": [
+    {
+      "id": "you-are-eva-v1",
+      "sha256": "fba6cc747894097bd74ba4af8ce0b528073c0d9b689d5faed5b3f3f95a90b611",
+      "chars": 11299,
+      "aura": false,
+      "agi_capabilities_section": false,
+      "representative": {
+        "repo": "meganmiddleton1432-ctrl/eva-snapshot-1770668818878",
+        "commit": "dab734d",
+        "lines": "1258-1406"
+      },
+      "also_in": []
+    },
+    {
+      "id": "you-are-eva-v2",
+      "sha256": "aac9faca8c7b8f659efb50784aba7c2d34af119efbcc0f8d6cd618f6a2a4d7f0",
+      "chars": 16226,
+      "aura": false,
+      "agi_capabilities_section": true,
+      "representative": {
+        "repo": "meganmiddleton1432-ctrl/eva-snapshot-1770673505084",
+        "commit": "2a7141a",
+        "lines": "1288-1472"
+      },
+      "also_in": [
+        "eva-snapshot-1770674193012@df16215",
+        "eva-snapshot-1770675305064@669d099"
+      ],
+      "line_note": "Line numbers were measured on the representative commit only. The other commits match by sha256 of the template body."
+    },
+    {
+      "id": "you-are-eva-v3",
+      "sha256": "09e4d742baca257d37c5a70a5486773e82a6f2c8d0f0e714f1b71b7270c220d1",
+      "chars": 17435,
+      "aura": true,
+      "agi_capabilities_section": true,
+      "representative": {
+        "repo": "meganmiddleton1432-ctrl/eva-snapshot-1770690780291",
+        "commit": "45aed8f",
+        "lines": "1368-1567"
+      },
+      "also_in": [
+        "eva-snapshot-1770677512809@4c36215",
+        "eva-snapshot-1770678260909@9870e51",
+        "eva-snapshot-1770679296949@9fea20d",
+        "eva-snapshot-1770679779912@d85fc78",
+        "eva-snapshot-1770680141378@79729ca",
+        "eva-snapshot-1770681849031@60ff617",
+        "eva-snapshot-1770688370319@4bc45d6",
+        "eva-snapshot-1770689026129@8edd0ee",
+        "eva-snapshot-1770689612194@53cebd0",
+        "eva-snapshot-1770690304801@50fe096"
+      ],
+      "line_note": "Line numbers were measured on the representative commit only. The other commits match by sha256 of the template body."
+    }
+  ],
+  "snapshot_without_routes_ts": "meganmiddleton1432-ctrl/eva-snapshot-1770670098692@c7c3b3e",
+  "other_you_are_eva_strings_preserved": [
+    "You are Eva. Answer questions in your own voice. (routes.ts, separate from the main template)",
+    "You are Eva. Reflect on: (server/autonomous-agent.ts, fragment only)",
+    "You are Eva. Report results accurately. (server/autonomous-agent.ts, fragment only)",
+    "Instagram reply template in server/instagram-monitor.ts"
+  ]
+}
