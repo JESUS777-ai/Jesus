@@ -14,6 +14,8 @@ import os
 import re
 import sqlite3
 import time
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -38,7 +40,9 @@ def _secret(name: str, minimum: int = 32) -> str:
 
 
 def require_federation_token(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)) -> None:
-    expected = _secret("EVA_FEDERATION_TOKEN")
+    expected = os.environ.get("EVA_FEDERATION_TOKEN", "").strip() or os.environ.get("EVA_SERVICE_TOKEN", "").strip()
+    if len(expected) < 32:
+        raise HTTPException(status_code=503, detail="EVA_FEDERATION_TOKEN or EVA_SERVICE_TOKEN must be configured")
     supplied = credentials.credentials if credentials else ""
     if not supplied or not hmac.compare_digest(expected.encode(), supplied.encode()):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unauthorized")
@@ -201,6 +205,29 @@ def revoke_instance(instance_id: str) -> dict[str, Any]:
     return {"ok": True, "instance_id": instance_id, "status": "revoked"}
 
 
+def _private_signing_key() -> Ed25519PrivateKey:
+    pem = _secret("EVA_FEDERATION_PRIVATE_KEY", minimum=80).encode()
+    try:
+        key = serialization.load_pem_private_key(pem, password=None)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=503, detail="EVA_FEDERATION_PRIVATE_KEY is not a valid unencrypted PEM key") from exc
+    if not isinstance(key, Ed25519PrivateKey):
+        raise HTTPException(status_code=503, detail="EVA_FEDERATION_PRIVATE_KEY must be Ed25519")
+    return key
+
+
+@router.get("/public-key")
+def federation_public_key() -> dict[str, str]:
+    """Publish the Ed25519 verification key; safe to expose publicly."""
+    key = _private_signing_key()
+    public_pem = key.public_key().public_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    ).decode("ascii")
+    fingerprint = hashlib.sha256(public_pem.encode()).hexdigest()
+    return {"algorithm": "Ed25519", "public_key_pem": public_pem, "fingerprint_sha256": fingerprint}
+
+
 @router.post("/snapshots/sign", dependencies=[Depends(require_federation_token)])
 def sign_snapshot_manifest(request: SnapshotManifest) -> dict[str, Any]:
     """Sign metadata for an artifact already stored in an authorized private bucket.
@@ -213,12 +240,12 @@ def sign_snapshot_manifest(request: SnapshotManifest) -> dict[str, Any]:
             raise HTTPException(status_code=404, detail="Source instance is not enrolled")
     payload = request.model_dump()
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
-    key = _secret("EVA_FEDERATION_SIGNING_KEY")
-    signature = hmac.new(key.encode(), canonical, hashlib.sha256).hexdigest()
+    key = _private_signing_key()
+    signature = key.sign(canonical).hex()
     with _connect() as db:
         _audit(db, "snapshot_manifest_signed", request.source_instance_id,
                {"artifact_sha256": request.artifact_sha256, "artifact_size_bytes": request.artifact_size_bytes})
-    return {"manifest": payload, "signature": signature, "algorithm": "HMAC-SHA256",
+    return {"manifest": payload, "signature": signature, "algorithm": "Ed25519",
             "note": "Metadata signature only; destination must independently verify artifact hash and authorize import."}
 
 
