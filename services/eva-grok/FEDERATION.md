@@ -49,3 +49,19 @@ python -m app.federation_import \
 ```
 
 Add `--replace` only after reviewing the existing state and backup plan. This importer restores JSON state only. It does not load Qwen weights, LoRA adapters, executable agent code, or start an autonomous process. Model files require a separate compatibility-checked installation procedure.
+
+## Building a state bundle
+
+On the source host, package only the JSON state files you intend to transfer:
+
+```bash
+python -m app.federation_export \
+  --genome /var/lib/eva/genome.json \
+  --memory /var/lib/eva/memory.json \
+  --output-dir ./eva-export \
+  --source-instance-id eva_0123456789abcdef \
+  --genome-version 26 \
+  --memory-revision mem-001
+```
+
+The exporter produces an unsigned ZIP and manifest. Submit the manifest fields to `POST /v1/federation/snapshots/sign` after the source instance has been enrolled and activated. Store the returned signature alongside the manifest; transfer the ZIP and signed manifest using an owner-approved private channel.
