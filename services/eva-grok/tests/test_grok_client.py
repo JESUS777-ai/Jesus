@@ -40,7 +40,7 @@ def test_eva_request_uses_existing_identity_policy_and_operational_mcp_tools(mon
     assert "reanchor (consistency re-anchoring)" in instructions
     assert "A proposal or specification is inert" in instructions
     assert "Do not claim to modify the weights or private runtime" in instructions
-    assert "Eva routing context:" in instructions
+    assert "The following structured context was selected by Eva's existing router." in instructions
     assert "selected_specialists" in instructions
 
     assert captured["tools"] == [{
