@@ -37,3 +37,40 @@ def test_chat_uses_existing_eva_provider(monkeypatch):
     assert result["reply"] == "Eva bridge is live."
     assert result["providers"] == {"routing": "eva-past-maximum", "inference": "xai-api"}
     assert result["eva_model"] == "grok-test"
+
+
+def test_client_accepts_dedicated_coordinator_token_without_rotating_existing(monkeypatch):
+    from fastapi.security import HTTPAuthorizationCredentials
+
+    monkeypatch.setenv("EVA_CLIENT_API_TOKEN", "existing-client-token-" + "a" * 40)
+    coordinator_token = "dedicated-coordinator-token-" + "b" * 40
+    monkeypatch.setenv("EVA_COORDINATOR_API_TOKEN", coordinator_token)
+
+    client_bridge.require_client(
+        HTTPAuthorizationCredentials(scheme="Bearer", credentials=coordinator_token)
+    )
+
+    # The original client credential continues to work after adding the new one.
+    client_bridge.require_client(
+        HTTPAuthorizationCredentials(
+            scheme="Bearer",
+            credentials="existing-client-token-" + "a" * 40,
+        )
+    )
+
+
+def test_client_rejects_wrong_dedicated_coordinator_token(monkeypatch):
+    from fastapi.security import HTTPAuthorizationCredentials
+
+    monkeypatch.setenv("EVA_CLIENT_API_TOKEN", "existing-client-token-" + "a" * 40)
+    monkeypatch.setenv("EVA_COORDINATOR_API_TOKEN", "dedicated-coordinator-token-" + "b" * 40)
+
+    with pytest.raises(client_bridge.HTTPException) as exc:
+        client_bridge.require_client(
+            HTTPAuthorizationCredentials(
+                scheme="Bearer",
+                credentials="wrong-token-" + "c" * 40,
+            )
+        )
+
+    assert exc.value.status_code == 401
