@@ -32,7 +32,7 @@ The registry uses SQLite at `/var/lib/eva/federation.sqlite3` by default; mount 
 
 ## Not implemented yet
 
-This PR provides registry and signed-manifest foundations. It does not perform network discovery, credential sharing, remote code execution, self-installation, model-weight transfer, memory/genome transfer, or autonomous deployment. A destination-side verifier/importer and private artifact transport must be separately implemented and tested before actual synchronization can occur. A registry signature authenticates the manifest; it does not prove that a destination is safe or that a model is compatible.
+The registry, data-only exporter, signed-manifest service, and offline destination-side JSON importer are implemented. Private artifact transport, remote proof-of-control, Qwen/LoRA model-weight transfer, executable agent-code import, automatic deployment, and autonomous multi-host orchestration are not implemented. A valid signature authenticates the manifest, not destination safety or model compatibility.
 
 ## Offline destination-side state importer
 
