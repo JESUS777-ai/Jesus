@@ -114,15 +114,20 @@ def import_snapshot(manifest_path: Path, artifact_path: Path, destination: Path,
             shutil.copy2(path, backup_path / path.name)
 
     staged = Path(tempfile.mkdtemp(prefix=".eva-import-", dir=destination))
+    installed: list[str] = []
     try:
         for name, data in files.items():
             (staged / name).write_bytes(data)
         for name in files:
             os.replace(staged / name, destination / name)
+            installed.append(name)
     except Exception:
-        if backup_path:
-            for backup in backup_path.iterdir():
-                shutil.copy2(backup, destination / backup.name)
+        for name in installed:
+            target = destination / name
+            if backup_path and (backup_path / name).exists():
+                shutil.copy2(backup_path / name, target)
+            else:
+                target.unlink(missing_ok=True)
         raise
     finally:
         shutil.rmtree(staged, ignore_errors=True)
