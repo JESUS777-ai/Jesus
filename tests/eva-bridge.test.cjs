@@ -34,7 +34,8 @@ const publicHttps = runtimeChatRequest(
 );
 assert.equal(publicHttps.ok, true);
 assert.equal(publicHttps.url, "https://eva.example.com/v1/client/chat");
-\nconst missing = runtimeChatRequest({}, { message: "hello" });
+
+const missing = runtimeChatRequest({}, { message: "hello" });
 assert.equal(missing.ok, false);
 
 const scrubbed = clientPayload({ reply: "saw " + token, step_index: 2 }, [token]);
