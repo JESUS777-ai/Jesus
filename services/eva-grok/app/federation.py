@@ -153,6 +153,24 @@ def list_instances() -> dict[str, Any]:
     return {"instances": [_row(row) for row in rows]}
 
 
+@router.post("/instances/{instance_id}/activate", dependencies=[Depends(require_federation_token)])
+def activate_instance(instance_id: str) -> dict[str, Any]:
+    """Owner confirms out-of-band destination ownership and activates the peer."""
+    if not _INSTANCE_ID.fullmatch(instance_id):
+        raise HTTPException(status_code=400, detail="Invalid instance ID")
+    now = time.time()
+    with _connect() as db:
+        result = db.execute(
+            "UPDATE instances SET status='online', updated_at=? WHERE id=? AND status='pending_verification'",
+            (now, instance_id),
+        )
+        if result.rowcount != 1:
+            raise HTTPException(status_code=409, detail="Instance is not pending verification")
+        _audit(db, "instance_activated_after_owner_verification", instance_id,
+               {"verification": "owner_confirmed_out_of_band"})
+    return {"ok": True, "instance_id": instance_id, "status": "online"}
+
+
 @router.post("/instances/{instance_id}/heartbeat", dependencies=[Depends(require_federation_token)])
 def update_heartbeat(instance_id: str, request: Heartbeat) -> dict[str, Any]:
     if not _INSTANCE_ID.fullmatch(instance_id):
@@ -160,7 +178,7 @@ def update_heartbeat(instance_id: str, request: Heartbeat) -> dict[str, Any]:
     now = time.time()
     with _connect() as db:
         result = db.execute(
-            "UPDATE instances SET status=?, metadata=?, updated_at=? WHERE id=? AND status != 'revoked'",
+            "UPDATE instances SET status=?, metadata=?, updated_at=? WHERE id=? AND status IN ('online', 'degraded', 'offline')",
             (request.status, json.dumps(request.metadata), now, instance_id),
         )
         if result.rowcount != 1:
@@ -191,7 +209,7 @@ def sign_snapshot_manifest(request: SnapshotManifest) -> dict[str, Any]:
     """
     with _connect() as db:
         row = db.execute("SELECT status FROM instances WHERE id=?", (request.source_instance_id,)).fetchone()
-        if row is None or row["status"] == "revoked":
+        if row is None or row["status"] not in {"online", "degraded", "offline"}:
             raise HTTPException(status_code=404, detail="Source instance is not enrolled")
     payload = request.model_dump()
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
