@@ -21,3 +21,19 @@ def test_outbox_round_trip(tmp_path, monkeypatch):
 def test_outbox_rejects_empty_message():
     with pytest.raises(ValueError):
         client_bridge.enqueue_for_client("   ")
+
+
+def test_chat_uses_existing_eva_provider(monkeypatch):
+    monkeypatch.setattr(client_bridge, "route_query", lambda query, top_k, consistency: {
+        "router": "eva-past-maximum-v1", "selected_specialists": ["coder"]
+    })
+    monkeypatch.setattr(client_bridge, "generate_with_grok", lambda query, context: {
+        "model": "grok-test", "answer": "Eva bridge is live.", "connected_tools": {}
+    })
+
+    result = client_bridge._chat_with_eva("Hello Eva", [])
+
+    assert result["ok"] is True
+    assert result["reply"] == "Eva bridge is live."
+    assert result["providers"] == {"routing": "eva-past-maximum", "inference": "xai-api"}
+    assert result["eva_model"] == "grok-test"
