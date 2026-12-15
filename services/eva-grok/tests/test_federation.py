@@ -1,5 +1,6 @@
 import hashlib
-import hmac
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import json
 
 import pytest
@@ -12,7 +13,9 @@ from app import federation
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("EVA_FEDERATION_TOKEN", "t" * 48)
-    monkeypatch.setenv("EVA_FEDERATION_SIGNING_KEY", "s" * 48)
+    private = Ed25519PrivateKey.generate()
+    pem = private.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode("ascii")
+    monkeypatch.setenv("EVA_FEDERATION_PRIVATE_KEY", pem)
     monkeypatch.setenv("EVA_FEDERATION_DB", str(tmp_path / "federation.sqlite3"))
     return TestClient(app)
 
@@ -66,8 +69,9 @@ def test_instance_must_be_activated_before_snapshot_signing(client):
     assert signed.status_code == 200
     result = signed.json()
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
-    expected = hmac.new(("s" * 48).encode(), canonical, hashlib.sha256).hexdigest()
-    assert hmac.compare_digest(result["signature"], expected)
+    public = serialization.load_pem_public_key(client.get("/v1/federation/public-key").json()["public_key_pem"].encode())
+    public.verify(bytes.fromhex(result["signature"]), canonical)
+    assert result["algorithm"] == "Ed25519"
 
 
 def test_revoke_blocks_future_heartbeat_and_signing(client):

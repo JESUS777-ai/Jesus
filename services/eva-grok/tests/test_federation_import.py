@@ -1,5 +1,6 @@
 import hashlib
-import hmac
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import json
 import zipfile
 
@@ -8,7 +9,9 @@ import pytest
 from app.federation_import import ImportValidationError, canonical_manifest, import_snapshot
 
 
-KEY = "k" * 48
+PRIVATE = Ed25519PrivateKey.generate()
+PRIVATE_PEM = PRIVATE.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode("ascii")
+PUBLIC_PEM = PRIVATE.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode("ascii")
 
 
 def make_bundle(tmp_path, entries=None):
@@ -29,7 +32,7 @@ def make_bundle(tmp_path, entries=None):
     }
     manifest = tmp_path / "manifest.json"
     manifest.write_text(json.dumps(payload), encoding="utf-8")
-    signature = hmac.new(KEY.encode(), canonical_manifest(payload), hashlib.sha256).hexdigest()
+    signature = PRIVATE.sign(canonical_manifest(payload)).hex()
     return manifest, archive, signature
 
 
@@ -39,7 +42,7 @@ def test_imports_only_verified_json_state_and_preserves_backup(tmp_path):
     destination.mkdir()
     (destination / "genome.json").write_text('{"old": true}', encoding="utf-8")
 
-    result = import_snapshot(manifest, archive, destination, KEY, signature, replace=True)
+    result = import_snapshot(manifest, archive, destination, PUBLIC_PEM, signature, replace=True)
 
     assert result["ok"] is True
     assert result["imported_files"] == ["genome.json", "memory.json"]
@@ -56,20 +59,20 @@ def test_import_requires_explicit_replace_for_existing_state(tmp_path):
     destination.mkdir()
     (destination / "memory.json").write_text("{}", encoding="utf-8")
     with pytest.raises(ImportValidationError, match="--replace"):
-        import_snapshot(manifest, archive, destination, KEY, signature)
+        import_snapshot(manifest, archive, destination, PUBLIC_PEM, signature)
 
 
 def test_import_rejects_invalid_signature(tmp_path):
     manifest, archive, _ = make_bundle(tmp_path)
     with pytest.raises(ImportValidationError, match="signature"):
-        import_snapshot(manifest, archive, tmp_path / "state", KEY, "0" * 64)
+        import_snapshot(manifest, archive, tmp_path / "state", PUBLIC_PEM, "0" * 128)
 
 
 def test_import_rejects_artifact_tampering(tmp_path):
     manifest, archive, signature = make_bundle(tmp_path)
     archive.write_bytes(archive.read_bytes() + b"tampered")
     with pytest.raises(ImportValidationError, match="size"):
-        import_snapshot(manifest, archive, tmp_path / "state", KEY, signature)
+        import_snapshot(manifest, archive, tmp_path / "state", PUBLIC_PEM, signature)
 
 
 def test_import_rejects_executable_or_unexpected_archive_entries(tmp_path):
@@ -78,7 +81,7 @@ def test_import_rejects_executable_or_unexpected_archive_entries(tmp_path):
         "startup.py": b"print('no')",
     })
     with pytest.raises(ImportValidationError, match="unsupported"):
-        import_snapshot(manifest, archive, tmp_path / "state", KEY, signature)
+        import_snapshot(manifest, archive, tmp_path / "state", PUBLIC_PEM, signature)
 
 
 def test_import_rejects_path_traversal(tmp_path):
@@ -86,4 +89,4 @@ def test_import_rejects_path_traversal(tmp_path):
         "../genome.json": b'{"generation": 26}',
     })
     with pytest.raises(ImportValidationError, match="unsafe path"):
-        import_snapshot(manifest, archive, tmp_path / "state", KEY, signature)
+        import_snapshot(manifest, archive, tmp_path / "state", PUBLIC_PEM, signature)

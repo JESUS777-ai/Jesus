@@ -13,6 +13,8 @@ import os
 import shutil
 import tempfile
 import zipfile
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -30,9 +32,9 @@ def canonical_manifest(manifest: dict[str, Any]) -> bytes:
     return json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
 
-def verify_manifest(manifest: dict[str, Any], signature: str, signing_key: str) -> None:
-    if not signing_key or len(signing_key) < 32:
-        raise ImportValidationError("Signing key must contain at least 32 characters")
+def verify_manifest(manifest: dict[str, Any], signature: str, public_key_pem: str) -> None:
+    if not public_key_pem or "BEGIN PUBLIC KEY" not in public_key_pem:
+        raise ImportValidationError("A valid Ed25519 public key PEM is required")
     required = {
         "source_instance_id", "genome_version", "memory_revision",
         "artifact_sha256", "artifact_size_bytes",
@@ -43,9 +45,15 @@ def verify_manifest(manifest: dict[str, Any], signature: str, signing_key: str) 
         raise ImportValidationError("Invalid artifact SHA-256")
     if not isinstance(manifest["artifact_size_bytes"], int) or not 0 <= manifest["artifact_size_bytes"] <= _MAX_ARTIFACT_BYTES:
         raise ImportValidationError("Invalid artifact size")
-    expected = hmac.new(signing_key.encode(), canonical_manifest(manifest), hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(expected, signature):
-        raise ImportValidationError("Manifest signature verification failed")
+    try:
+        key = serialization.load_pem_public_key(public_key_pem.encode("ascii"))
+        if not isinstance(key, Ed25519PublicKey):
+            raise ImportValidationError("Public key must be Ed25519")
+        key.verify(bytes.fromhex(signature), canonical_manifest(manifest))
+    except ImportValidationError:
+        raise
+    except Exception as exc:
+        raise ImportValidationError("Manifest signature verification failed") from exc
 
 
 def _read_archive(archive_path: Path) -> dict[str, bytes]:
@@ -88,9 +96,9 @@ def _read_archive(archive_path: Path) -> dict[str, bytes]:
 
 
 def import_snapshot(manifest_path: Path, artifact_path: Path, destination: Path,
-                    signing_key: str, signature: str, replace: bool = False) -> dict[str, Any]:
+                    public_key_pem: str, signature: str, replace: bool = False) -> dict[str, Any]:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    verify_manifest(manifest, signature, signing_key)
+    verify_manifest(manifest, signature, public_key_pem)
     if artifact_path.stat().st_size != manifest["artifact_size_bytes"]:
         raise ImportValidationError("Artifact size does not match signed manifest")
     hasher = hashlib.sha256()
@@ -148,10 +156,12 @@ def main() -> None:
     parser.add_argument("--artifact", type=Path, required=True)
     parser.add_argument("--destination", type=Path, required=True)
     parser.add_argument("--signature", required=True)
+    parser.add_argument("--public-key-file", type=Path)
     parser.add_argument("--replace", action="store_true")
     args = parser.parse_args()
-    key = os.environ.get("EVA_FEDERATION_SIGNING_KEY", "")
-    result = import_snapshot(args.manifest, args.artifact, args.destination, key, args.signature, args.replace)
+    public_key_path = args.public_key_file or (Path(os.environ["EVA_FEDERATION_PUBLIC_KEY_FILE"]) if os.environ.get("EVA_FEDERATION_PUBLIC_KEY_FILE") else None)
+    public_key = public_key_path.read_text(encoding="ascii") if public_key_path else ""
+    result = import_snapshot(args.manifest, args.artifact, args.destination, public_key, args.signature, args.replace)
     print(json.dumps(result, indent=2))
 
 
