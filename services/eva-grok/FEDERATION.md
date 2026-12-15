@@ -4,7 +4,7 @@ This service provides an owner-authorized registry for independently hosted Eva 
 
 ## Endpoints
 
-All endpoints require `Authorization: Bearer $EVA_FEDERATION_TOKEN`.
+All management endpoints require `Authorization: Bearer $EVA_FEDERATION_TOKEN`. If that variable is not set, the service accepts its existing `EVA_SERVICE_TOKEN`.
 
 - `POST /v1/federation/instances`: enroll a known HTTPS destination as pending verification.
 - `GET /v1/federation/instances`: list enrolled destinations.
@@ -13,10 +13,11 @@ All endpoints require `Authorization: Bearer $EVA_FEDERATION_TOKEN`.
 - `POST /v1/federation/instances/{id}/revoke`: revoke a destination.
 - `POST /v1/federation/snapshots/sign`: sign metadata for an already stored artifact; only active instances can be signed.
 - `GET /v1/federation/audit`: inspect federation events.
+- `GET /v1/federation/public-key`: retrieve the public Ed25519 verification key and SHA-256 fingerprint (public endpoint; contains no secret).
 
 ## Required secrets
 
-Set `EVA_FEDERATION_TOKEN` and `EVA_FEDERATION_SIGNING_KEY` as separate 32+ character encrypted service variables. Do not reuse client bridge tokens or place secrets in source control. The signing key must be provisioned to authorized destination verifiers through a separate secure secret-management channel; never send it in a snapshot or prompt.
+Set `EVA_FEDERATION_PRIVATE_KEY` to an unencrypted Ed25519 private-key PEM in Railway encrypted variables. Keep the private key only on the source service. The existing `EVA_SERVICE_TOKEN` can authorize federation management; optionally set a distinct `EVA_FEDERATION_TOKEN`. Never put private keys or tokens in source control, snapshots, or prompts. Destinations verify signatures using the public key returned by `/v1/federation/public-key`; compare its fingerprint through a trusted channel before importing.
 
 The registry uses SQLite at `/var/lib/eva/federation.sqlite3` by default; mount persistent storage at `/var/lib/eva` and use one service replica until the store is moved to shared PostgreSQL.
 
@@ -40,12 +41,12 @@ The CLI `python -m app.federation_import` verifies a signed manifest and artifac
 Example (run on the destination host after transferring the manifest and ZIP through an owner-approved private channel):
 
 ```bash
-export EVA_FEDERATION_SIGNING_KEY='<retrieve from secure secret manager>'
+curl https://eva-grok-api-production.up.railway.app/v1/federation/public-key > eva-federation-public-key.json
 python -m app.federation_import \
   --manifest ./eva-snapshot-manifest.json \
   --artifact ./eva-state-snapshot.zip \
   --destination /var/lib/eva/state \
-  --signature '<manifest signature>'
+  --signature '<manifest signature>' \\\n  --public-key-file ./eva-federation-public.pem
 ```
 
 Add `--replace` only after reviewing the existing state and backup plan. This importer restores JSON state only. It does not load Qwen weights, LoRA adapters, executable agent code, or start an autonomous process. Model files require a separate compatibility-checked installation procedure.
@@ -64,4 +65,4 @@ python -m app.federation_export \
   --memory-revision mem-001
 ```
 
-The exporter produces an unsigned ZIP and manifest. Submit the manifest fields to `POST /v1/federation/snapshots/sign` after the source instance has been enrolled and activated. Store the returned signature alongside the manifest; transfer the ZIP and signed manifest using an owner-approved private channel.
+The exporter produces an unsigned ZIP and manifest. Submit the manifest fields to `POST /v1/federation/snapshots/sign` after the source instance has been enrolled and activated. The service signs canonical manifest JSON with its Ed25519 private key. Store the returned signature alongside the manifest; transfer the ZIP and signed manifest using an owner-approved private channel. The destination verifies with the published public key; the private key is never shared.
