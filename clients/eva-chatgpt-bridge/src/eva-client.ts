@@ -69,7 +69,7 @@ export class EvaHostPushClient {
     const url = new URL(baseUrl);
     if (url.protocol !== "https:") throw new Error("Eva host must use HTTPS");
     if (token.length < 32) throw new Error("Host push token must be at least 32 characters");
-    this.baseUrl = url.toString().replace(/\\/$/, "");
+    this.baseUrl = url.toString().replace(/\/$/, "");
   }
   async enqueueForClient(message: string): Promise<{ accepted: boolean; id: string; created_at: string }> {
     if (!message.trim()) throw new Error("Message cannot be empty");
