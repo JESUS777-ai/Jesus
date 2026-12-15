@@ -7,6 +7,7 @@ weight transfers.
 from __future__ import annotations
 
 import hashlib
+from contextlib import contextmanager
 import hmac
 import json
 import os
@@ -47,7 +48,8 @@ def _db_path() -> Path:
     return Path(os.environ.get("EVA_FEDERATION_DB", "/var/lib/eva/federation.sqlite3"))
 
 
-def _connect() -> sqlite3.Connection:
+@contextmanager
+def _connect():
     path = _db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(path, timeout=15)
@@ -62,7 +64,14 @@ def _connect() -> sqlite3.Connection:
         id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL,
         instance_id TEXT, detail TEXT NOT NULL, created_at REAL NOT NULL
     )""")
-    return db
+    try:
+        yield db
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
 
 
 def _audit(db: sqlite3.Connection, event: str, instance_id: str | None, detail: dict[str, Any]) -> None:
