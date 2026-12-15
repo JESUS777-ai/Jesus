@@ -11,17 +11,30 @@ const {
 
 const token = "runtime-token-not-for-the-browser";
 const request = runtimeChatRequest(
-  { EVA_RUNTIME_URL: "http://127.0.0.1:8765/", EVA_RUNTIME_TOKEN: token },
+  { EVA_RUNTIME_URL: "http://eva-grok-api.railway.internal/", EVA_RUNTIME_TOKEN: token },
   { message: "hello", place: "the lake" }
 );
 assert.equal(request.ok, true);
-assert.equal(request.url, "http://127.0.0.1:8765/chat");
+assert.equal(request.url, "http://eva-grok-api.railway.internal/v1/client/chat");
 assert.equal(request.headers.authorization, "Bearer " + token);
 assert.equal(JSON.parse(request.body).message, "hello");
-assert.equal(JSON.parse(request.body).place, "the lake");
+assert.equal(JSON.parse(request.body).place, undefined);
 assert.equal(request.body.includes(token), false);
 
-const missing = runtimeChatRequest({}, { message: "hello" });
+
+const publicHttp = runtimeChatRequest(
+  { EVA_RUNTIME_URL: "http://example.com", EVA_RUNTIME_TOKEN: token },
+  { message: "hello" }
+);
+assert.equal(publicHttp.ok, false);
+
+const publicHttps = runtimeChatRequest(
+  { EVA_RUNTIME_URL: "https://eva.example.com", EVA_RUNTIME_TOKEN: token },
+  { message: "hello" }
+);
+assert.equal(publicHttps.ok, true);
+assert.equal(publicHttps.url, "https://eva.example.com/v1/client/chat");
+\nconst missing = runtimeChatRequest({}, { message: "hello" });
 assert.equal(missing.ok, false);
 
 const scrubbed = clientPayload({ reply: "saw " + token, step_index: 2 }, [token]);
