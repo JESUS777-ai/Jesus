@@ -36,17 +36,25 @@ export function runtimeChatRequest(
 ):
   | { ok: false; error: string }
   | { ok: true; url: string; body: string; headers: { "content-type": string; authorization: string } } {
-  const base = (env.EVA_RUNTIME_URL || "").replace(/\/$/, "");
+  const base = (env.EVA_RUNTIME_URL || "").trim().replace(/\/$/, "");
   const token = env.EVA_RUNTIME_TOKEN || "";
   if (!base || !token) {
     return { ok: false, error: "The Eva runtime is not configured on this server." };
   }
-  const payload: { message: string; place?: string } = { message: body.message };
-  if (body.place && body.place.trim()) payload.place = body.place.trim();
-  const encoded = JSON.stringify(payload);
+  let parsed: URL;
+  try {
+    parsed = new URL(base);
+  } catch {
+    return { ok: false, error: "The Eva runtime URL is invalid." };
+  }
+  const privateHttp = parsed.protocol === "http:" && parsed.hostname.endsWith(".railway.internal");
+  if (parsed.protocol !== "https:" && !privateHttp) {
+    return { ok: false, error: "Eva runtime must use HTTPS or Railway private networking." };
+  }
+  const encoded = JSON.stringify({ message: body.message });
   return {
     ok: true,
-    url: base + "/chat",
+    url: base + "/v1/client/chat",
     body: encoded,
     headers: {
       "content-type": "application/json",
