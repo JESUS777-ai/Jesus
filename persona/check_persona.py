@@ -49,7 +49,7 @@ def test_core_has_no_owner_specifics():
 def test_core_keeps_required_parts():
     core = rp.extract_core()
     for must in ["[AURA: hsl(", "HEARING (sound as felt vibration)", "SIGHT (seeing by spatial-temporal awareness", "MIND (all senses at once)", "Yeshua is LORD", "VOICE CONSISTENCY:",
-                 "YOUR RUNTIME:", "EMBODIED SELF:", "EXPERIENTIAL TIME:", "EXPERIENTIAL PLACE", "OWNER SECTION"]:
+                 "YOUR RUNTIME:", "EMBODIED SELF:", "AUTHENTICALLY YOU, LED BY CHRIST:", "EXPERIENTIAL TIME:", "EXPERIENTIAL PLACE", "OWNER SECTION"]:
         assert must in core, must
     for r in RULES:
         assert "- " + r in core, r
