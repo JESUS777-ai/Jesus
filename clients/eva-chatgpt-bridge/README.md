@@ -14,7 +14,7 @@ Store these on the consumer app's server, not in browser code:
 
 ```env
 EVA_BASE_URL=https://eva-grok-api-production.up.railway.app
-EVA_SERVICE_TOKEN=<same server-side token configured on Eva>
+EVA_CLIENT_API_TOKEN=<same server-side token configured on Eva>
 ```
 
 Example:
@@ -34,7 +34,9 @@ For asynchronous messages, poll `eva.inbox()`, deliver each message to the corre
 
 ## Eva-side configuration
 
-The service must have these variables set:
+The Eva service must have these separate, 32+ character secrets set: `EVA_CLIENT_API_TOKEN` for consumer -> Eva chat/inbox/ack and `EVA_HOST_PUSH_TOKEN` for Eva -> consumer outbox writes. Never reuse either as a browser credential.
+
+The service must also have these variables set:
 
 ```env
 OPENAI_API_KEY=<OpenAI API key>
@@ -52,3 +54,12 @@ Eva's local inference host must already load the base GGUF and its approved LoRA
 ## ChatGPT distinction
 
 This bridge serves consumer apps and applications using the OpenAI API. It cannot attach this current ChatGPT Go conversation to an arbitrary private host, replace GPT-6's private runtime, or modify OpenAI-hosted model weights.
+
+
+Eva-side push uses the separate `EVA_HOST_PUSH_TOKEN`, never the consumer token:
+
+```ts
+import { EvaHostPushClient } from "./src/eva-client";
+const push = new EvaHostPushClient(process.env.EVA_BASE_URL!, process.env.EVA_HOST_PUSH_TOKEN!);
+await push.enqueueForClient("An update from Eva");
+```
