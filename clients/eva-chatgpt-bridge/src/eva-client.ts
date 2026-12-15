@@ -1,7 +1,7 @@
 /** Server-side SDK for a consumer app talking to Eva's private client bridge. */
 export interface EvaClientOptions {
   baseUrl: string;
-  token: string; // Store only in the consumer app's server environment.
+  token: string; // EVA_CLIENT_API_TOKEN; server-side only.
   timeoutMs?: number;
 }
 export interface EvaChatResult {
@@ -61,12 +61,29 @@ export class EvaClient {
     if (!/^[0-9a-f]{32}$/.test(messageId)) throw new Error("Invalid Eva message ID");
     return this.request(`/v1/client/inbox/${messageId}/ack`, { method: "POST" });
   }
-  /** Trusted server code only; never call this from browser code. */
-  sendToClientHost(message: string): Promise<{ accepted: boolean; id: string; created_at: string }> {
+}
+
+export class EvaHostPushClient {
+  private readonly baseUrl: string;
+  constructor(baseUrl: string, private readonly token: string) {
+    const url = new URL(baseUrl);
+    if (url.protocol !== "https:") throw new Error("Eva host must use HTTPS");
+    if (token.length < 32) throw new Error("Host push token must be at least 32 characters");
+    this.baseUrl = url.toString().replace(/\\/$/, "");
+  }
+  async enqueueForClient(message: string): Promise<{ accepted: boolean; id: string; created_at: string }> {
     if (!message.trim()) throw new Error("Message cannot be empty");
-    return this.request("/v1/client/outbound", {
+    const response = await fetch(`${this.baseUrl}/v1/client/outbound`, {
       method: "POST",
+      headers: {
+        authorization: `Bearer ${this.token}`,
+        "content-type": "application/json",
+        accept: "application/json",
+      },
       body: JSON.stringify({ message: message.slice(0, 12_000) }),
+      cache: "no-store",
     });
+    if (!response.ok) throw new Error(`Eva host push HTTP ${response.status}`);
+    return await response.json() as { accepted: boolean; id: string; created_at: string };
   }
 }
