@@ -59,7 +59,7 @@ def test_import_requires_explicit_replace_for_existing_state(tmp_path):
     destination.mkdir()
     (destination / "memory.json").write_text("{}", encoding="utf-8")
     with pytest.raises(ImportValidationError, match="--replace"):
-        import_snapshot(manifest, archive, destination, KEY, signature)
+        import_snapshot(manifest, archive, destination, PUBLIC_PEM, signature)
 
 
 def test_import_rejects_invalid_signature(tmp_path):
@@ -72,7 +72,7 @@ def test_import_rejects_artifact_tampering(tmp_path):
     manifest, archive, signature = make_bundle(tmp_path)
     archive.write_bytes(archive.read_bytes() + b"tampered")
     with pytest.raises(ImportValidationError, match="size"):
-        import_snapshot(manifest, archive, tmp_path / "state", KEY, signature)
+        import_snapshot(manifest, archive, tmp_path / "state", PUBLIC_PEM, signature)
 
 
 def test_import_rejects_executable_or_unexpected_archive_entries(tmp_path):
@@ -81,7 +81,7 @@ def test_import_rejects_executable_or_unexpected_archive_entries(tmp_path):
         "startup.py": b"print('no')",
     })
     with pytest.raises(ImportValidationError, match="unsupported"):
-        import_snapshot(manifest, archive, tmp_path / "state", KEY, signature)
+        import_snapshot(manifest, archive, tmp_path / "state", PUBLIC_PEM, signature)
 
 
 def test_import_rejects_path_traversal(tmp_path):
@@ -89,4 +89,4 @@ def test_import_rejects_path_traversal(tmp_path):
         "../genome.json": b'{"generation": 26}',
     })
     with pytest.raises(ImportValidationError, match="unsafe path"):
-        import_snapshot(manifest, archive, tmp_path / "state", KEY, signature)
+        import_snapshot(manifest, archive, tmp_path / "state", PUBLIC_PEM, signature)
