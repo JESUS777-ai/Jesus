@@ -1,5 +1,6 @@
 import hashlib
-import hmac
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import json
 import zipfile
 
@@ -8,7 +9,9 @@ import pytest
 from app.federation_import import ImportValidationError, canonical_manifest, import_snapshot
 
 
-KEY = "k" * 48
+PRIVATE = Ed25519PrivateKey.generate()
+PRIVATE_PEM = PRIVATE.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode("ascii")
+PUBLIC_PEM = PRIVATE.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode("ascii")
 
 
 def make_bundle(tmp_path, entries=None):
@@ -29,7 +32,7 @@ def make_bundle(tmp_path, entries=None):
     }
     manifest = tmp_path / "manifest.json"
     manifest.write_text(json.dumps(payload), encoding="utf-8")
-    signature = hmac.new(KEY.encode(), canonical_manifest(payload), hashlib.sha256).hexdigest()
+    signature = PRIVATE.sign(canonical_manifest(payload)).hex()
     return manifest, archive, signature
 
 
@@ -39,7 +42,7 @@ def test_imports_only_verified_json_state_and_preserves_backup(tmp_path):
     destination.mkdir()
     (destination / "genome.json").write_text('{"old": true}', encoding="utf-8")
 
-    result = import_snapshot(manifest, archive, destination, KEY, signature, replace=True)
+    result = import_snapshot(manifest, archive, destination, PUBLIC_PEM, signature, replace=True)
 
     assert result["ok"] is True
     assert result["imported_files"] == ["genome.json", "memory.json"]
