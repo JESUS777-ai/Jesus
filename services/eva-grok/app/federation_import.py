@@ -93,7 +93,11 @@ def import_snapshot(manifest_path: Path, artifact_path: Path, destination: Path,
     verify_manifest(manifest, signature, signing_key)
     if artifact_path.stat().st_size != manifest["artifact_size_bytes"]:
         raise ImportValidationError("Artifact size does not match signed manifest")
-    digest = hashlib.sha256(artifact_path.read_bytes()).hexdigest()
+    hasher = hashlib.sha256()
+    with artifact_path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            hasher.update(chunk)
+    digest = hasher.hexdigest()
     if not hmac.compare_digest(digest, manifest["artifact_sha256"]):
         raise ImportValidationError("Artifact hash does not match signed manifest")
     files = _read_archive(artifact_path)
