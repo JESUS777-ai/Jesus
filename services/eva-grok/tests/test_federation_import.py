@@ -65,7 +65,7 @@ def test_import_requires_explicit_replace_for_existing_state(tmp_path):
 def test_import_rejects_invalid_signature(tmp_path):
     manifest, archive, _ = make_bundle(tmp_path)
     with pytest.raises(ImportValidationError, match="signature"):
-        import_snapshot(manifest, archive, tmp_path / "state", KEY, "0" * 64)
+        import_snapshot(manifest, archive, tmp_path / "state", PUBLIC_PEM, "0" * 128)
 
 
 def test_import_rejects_artifact_tampering(tmp_path):
