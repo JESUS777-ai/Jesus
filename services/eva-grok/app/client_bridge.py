@@ -53,7 +53,14 @@ def _secret(name: str) -> str:
 
 
 def require_client(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)) -> None:
-    expected = _secret("EVA_SERVICE_TOKEN")
+    expected = _secret("EVA_CLIENT_API_TOKEN")
+    supplied = credentials.credentials if credentials else ""
+    if not supplied or not hmac.compare_digest(expected, supplied):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unauthorized")
+
+
+def require_host_push(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)) -> None:
+    expected = _secret("EVA_HOST_PUSH_TOKEN")
     supplied = credentials.credentials if credentials else ""
     if not supplied or not hmac.compare_digest(expected, supplied):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unauthorized")
@@ -227,7 +234,7 @@ def client_chat(request: ClientChatRequest) -> dict[str, Any]:
     }
 
 
-@router.post("/outbound", dependencies=[Depends(require_client)])
+@router.post("/outbound", dependencies=[Depends(require_host_push)])
 def client_outbound(request: OutboundMessageRequest) -> dict[str, Any]:
     """Trusted Eva app process can queue an asynchronous message for the client host."""
     try:
