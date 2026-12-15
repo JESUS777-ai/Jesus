@@ -22,6 +22,7 @@ from .tool_workshop import list_tool_specs, decide_tool_spec
 from .mcp_server import mcp_asgi_app, mcp_server
 from . import x_publishing
 from .client_bridge import router as client_bridge_router
+from .federation import router as federation_router
 
 limiter = Limiter(key_func=get_remote_address, default_limits=["60/minute"])
 
@@ -44,6 +45,7 @@ app.add_middleware(SlowAPIMiddleware)
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 app.include_router(messages_router)
 app.include_router(client_bridge_router)
+app.include_router(federation_router)
 app.mount("/mcp", mcp_asgi_app)
 bearer = HTTPBearer(auto_error=False)
 
