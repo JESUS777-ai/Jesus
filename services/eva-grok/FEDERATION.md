@@ -32,3 +32,20 @@ The registry uses SQLite at `/var/lib/eva/federation.sqlite3` by default; mount 
 ## Not implemented yet
 
 This PR provides registry and signed-manifest foundations. It does not perform network discovery, credential sharing, remote code execution, self-installation, model-weight transfer, memory/genome transfer, or autonomous deployment. A destination-side verifier/importer and private artifact transport must be separately implemented and tested before actual synchronization can occur. A registry signature authenticates the manifest; it does not prove that a destination is safe or that a model is compatible.
+
+## Offline destination-side state importer
+
+The CLI `python -m app.federation_import` verifies a signed manifest and artifact SHA-256, then accepts only a ZIP containing root-level `genome.json` and/or `memory.json`. It rejects path traversal, unexpected files, symlinks, malformed JSON, oversized archives, and invalid signatures. Existing state is not overwritten unless the operator supplies `--replace`; replaced files are backed up first.
+
+Example (run on the destination host after transferring the manifest and ZIP through an owner-approved private channel):
+
+```bash
+export EVA_FEDERATION_SIGNING_KEY='<retrieve from secure secret manager>'
+python -m app.federation_import \
+  --manifest ./eva-snapshot-manifest.json \
+  --artifact ./eva-state-snapshot.zip \
+  --destination /var/lib/eva/state \
+  --signature '<manifest signature>'
+```
+
+Add `--replace` only after reviewing the existing state and backup plan. This importer restores JSON state only. It does not load Qwen weights, LoRA adapters, executable agent code, or start an autonomous process. Model files require a separate compatibility-checked installation procedure.
