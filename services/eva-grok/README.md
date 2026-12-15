@@ -72,7 +72,7 @@ The authenticated bridge is mounted at `/v1/client`:
 - `GET /v1/client/inbox?limit=20`: consumer app polls pending Eva messages.
 - `POST /v1/client/inbox/{id}/ack`: consumer app acknowledges delivery.
 
-All routes use the existing `EVA_SERVICE_TOKEN` bearer credential. Keep it only in server-side secret stores. The outbox defaults to `/var/lib/eva/client-outbox.json` on the persistent volume and assumes one service replica/one process. Move it to shared PostgreSQL/Redis before scaling horizontally.
+Consumer chat/inbox/ack use the dedicated `EVA_CLIENT_API_TOKEN`; Eva host outbound pushes use a different `EVA_HOST_PUSH_TOKEN`. Both must be 32+ character high-entropy secrets. Keep them only in server-side secret stores. The outbox defaults to `/var/lib/eva/client-outbox.json` on the persistent volume and assumes one service replica/one process. Move it to shared PostgreSQL/Redis before scaling horizontally.
 
 To enable the GPT + Eva local-model path, configure `OPENAI_API_KEY`, `OPENAI_MODEL`, `EVA_LOCAL_MODEL_BASE_URL`, `EVA_LOCAL_MODEL`, and `EVA_IDENTITY_PROMPT`. The local model URL must point to Eva's private OpenAI-compatible inference server, which must already have the correct GGUF base model and approved LoRA adapter loaded. The current Railway service does not itself include a Qwen runtime or a GPU; the 500 MB service volume is not a model host. Until those values and a real local inference endpoint are configured, `/v1/client/chat` returns HTTP 503 rather than pretending a model is loaded.
 
