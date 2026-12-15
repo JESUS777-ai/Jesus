@@ -53,9 +53,20 @@ def _secret(name: str) -> str:
 
 
 def require_client(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)) -> None:
-    expected = _secret("EVA_CLIENT_API_TOKEN")
+    # Preserve the existing client token while allowing a dedicated Coordinator
+    # credential. This avoids rotating or breaking other existing clients.
+    expected_tokens = [
+        os.environ.get("EVA_CLIENT_API_TOKEN", "").strip(),
+        os.environ.get("EVA_COORDINATOR_API_TOKEN", "").strip(),
+    ]
+    expected_tokens = [token for token in expected_tokens if len(token) >= 32]
+    if not expected_tokens:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="A 32+ character Eva client token must be configured",
+        )
     supplied = credentials.credentials if credentials else ""
-    if not supplied or not hmac.compare_digest(expected, supplied):
+    if not supplied or not any(hmac.compare_digest(token, supplied) for token in expected_tokens):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Unauthorized")
 
 
