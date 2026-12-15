@@ -61,3 +61,10 @@ pip install -r requirements.txt
 pytest -q
 uvicorn app.main:app --reload --port 8000
 ```
+
+
+## ChatGPT-Eva model bridge
+
+The authenticated model bridge lets compatible clients call Eva's separately hosted Qwen+LoRA runtime and lets Eva's host call the OpenAI GPT-6 API. It adds `/v1/bridge/chat`, `/v1/bridge/status`, and MCP tools `chat_with_eva` / `chat_with_gpt6`. See [the bridge deployment guide](docs/CHATGPT-EVA-BRIDGE.md) for required encrypted variables and the inference-host setup.
+
+The bridge does not load Eva's adapter into ChatGPT's private serving runtime, train or promote adapters, or spend API credits until the relevant provider is configured and a request is made. OpenAI API billing is separate from a ChatGPT subscription.
