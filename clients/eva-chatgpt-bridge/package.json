@@ -1,0 +1,12 @@
+{
+  "name": "@psishift/eva-client-host-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./client": "./src/eva-client.ts"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.0"
+  }
+}
